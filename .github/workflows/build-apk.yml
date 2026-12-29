@@ -18,17 +18,49 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Generar firma de prueba
-        run: keytool -genkey -v -keystore $PWD/debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
-
       - name: Dar permisos a Gradle
         run: chmod +x gradlew
 
-      - name: Compilar APK de prueba
-        run: ./gradlew assembleDebug -Pandroid.injected.signing.store.file=$PWD/debug.keystore -Pandroid.injected.signing.store.password=android -Pandroid.injected.signing.key.alias=androiddebugkey -Pandroid.injected.signing.key.password=android
+      - name: Detectar firma release
+        id: signing
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -n "$RELEASE_KEYSTORE_BASE64" ] && [ -n "$STORE_PASSWORD" ] && [ -n "$KEY_PASSWORD" ]; then
+            echo "$RELEASE_KEYSTORE_BASE64" | base64 --decode > "$PWD/my-upload-key.jks"
+            echo "has_release=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_release=false" >> "$GITHUB_OUTPUT"
+          fi
 
-      - name: Guardar archivo APK
+      - name: Compilar APK Release firmado
+        if: steps.signing.outputs.has_release == 'true'
+        env:
+          KEYSTORE_PATH: ${{ github.workspace }}/my-upload-key.jks
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: ./gradlew assembleRelease
+
+      - name: Guardar APK Release
+        if: steps.signing.outputs.has_release == 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: mi-app-android
+          name: aethermesh-release-apk
+          path: app/build/outputs/apk/release/app-release.apk
+
+      - name: Generar firma de prueba (fallback sin secrets)
+        if: steps.signing.outputs.has_release != 'true'
+        run: keytool -genkey -v -keystore "$PWD/debug.keystore" -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+
+      - name: Compilar APK Debug
+        if: steps.signing.outputs.has_release != 'true'
+        run: ./gradlew assembleDebug -Pandroid.injected.signing.store.file="$PWD/debug.keystore" -Pandroid.injected.signing.store.password=android -Pandroid.injected.signing.key.alias=androiddebugkey -Pandroid.injected.signing.key.password=android
+
+      - name: Guardar APK Debug
+        if: steps.signing.outputs.has_release != 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: aethermesh-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk

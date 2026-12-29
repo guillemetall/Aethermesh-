@@ -142,4 +142,8 @@
     <string name="pro_ble_eco">BLE Eco (Balanced)</string>
     <string name="pro_ble_perf">BLE Alto Rend.</string>
     <string name="pro_backup_off">Sin Backup Nube</string>
+
+    <string name="stop_mesh_action">Detener</string>
+    <string name="stop_mesh_section_title">Apagar AetherMesh</string>
+    <string name="stop_mesh_section_desc">Detiene BLE, Wi-Fi Direct, Wi-Fi Aware, Portal Web y libera el WakeLock para ahorrar batería.</string>
 </resources>

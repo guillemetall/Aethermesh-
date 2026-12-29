@@ -26,6 +26,7 @@ import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.MyLocation
+import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Translate
@@ -70,6 +71,7 @@ import com.example.ui.theme.MeshBorder
 import com.example.ui.theme.MeshCyan
 import com.example.ui.theme.MeshGreen
 import com.example.ui.theme.MeshGreenContainer
+import com.example.ui.theme.MeshRed
 import com.example.ui.theme.MeshSurface
 import com.example.ui.theme.MeshSurfaceHigh
 import com.example.ui.theme.MeshTextMuted
@@ -89,6 +91,7 @@ fun NetworkTabView(
     onRotateIdentity: () -> Unit,
     onUrlCopied: () -> Unit,
     onRequestBackgroundLocation: () -> Unit = {},
+    onStopMeshService: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -633,6 +636,61 @@ fun NetworkTabView(
                         ) {
                             Text(stringResource(R.string.apply))
                         }
+                    }
+                }
+            }
+        }
+
+        // Stop AetherMesh foreground service cleanly
+        item(key = "stop_mesh_card") {
+            Surface(
+                color = MeshSurface,
+                shape = RoundedCornerShape(16.dp),
+                border = BorderStroke(1.dp, MeshRed.copy(alpha = 0.45f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(14.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Rounded.PowerSettingsNew,
+                            contentDescription = stringResource(R.string.stop_mesh_section_title),
+                            tint = MeshRed,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = stringResource(R.string.stop_mesh_section_title),
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MeshTextPrimary,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = stringResource(R.string.stop_mesh_section_desc),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MeshTextSecondary
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    OutlinedButton(
+                        onClick = onStopMeshService,
+                        border = BorderStroke(1.dp, MeshRed.copy(alpha = 0.7f)),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = MeshRed),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("stop_mesh_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.PowerSettingsNew,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = stringResource(R.string.stop_mesh_section_title),
+                            fontWeight = FontWeight.SemiBold
+                        )
                     }
                 }
             }

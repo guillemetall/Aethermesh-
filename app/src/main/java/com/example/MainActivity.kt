@@ -125,7 +125,8 @@ class MainActivity : ComponentActivity() {
                         )
                     },
                     onScanQrFromCamera = { launchQrCameraIfPermitted() },
-                    onRequestBackgroundLocation = { requestBackgroundLocationIfNeeded() }
+                    onRequestBackgroundLocation = { requestBackgroundLocationIfNeeded() },
+                    onStopMeshService = { stopMeshAndExit() }
                 )
             }
         }
@@ -251,5 +252,19 @@ class MainActivity : ComponentActivity() {
         if (!serviceBound) {
             bindService(intent, serviceConnection, Context.BIND_AUTO_CREATE)
         }
+    }
+
+    private fun stopMeshAndExit() {
+        if (serviceBound) {
+            runCatching { unbindService(serviceConnection) }
+            serviceBound = false
+            meshViewModel.detachService()
+        }
+        val stopIntent = Intent(this, AetherMeshService::class.java).apply {
+            action = AetherMeshService.ACTION_STOP
+        }
+        runCatching { startService(stopIntent) }
+            .onFailure { runCatching { stopService(Intent(this, AetherMeshService::class.java)) } }
+        finish()
     }
 }

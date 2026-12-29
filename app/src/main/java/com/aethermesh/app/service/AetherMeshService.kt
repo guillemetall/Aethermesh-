@@ -234,6 +234,7 @@ class AetherMeshService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
+            stopActiveTransports()
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
             return START_NOT_STICKY
@@ -729,6 +730,13 @@ class AetherMeshService : Service() {
             if (router.isBridgeRelayEnabled) "ON" else "OFF",
             router.batteryPercent
         )
+        val stopIntent = Intent(this, AetherMeshService::class.java).apply { action = ACTION_STOP }
+        val stopPending = PendingIntent.getService(
+            this,
+            2,
+            stopIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.mipmap.ic_launcher)
             .setContentTitle(getString(R.string.notif_title))
@@ -736,6 +744,11 @@ class AetherMeshService : Service() {
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setContentIntent(pending)
+            .addAction(
+                android.R.drawable.ic_menu_close_clear_cancel,
+                getString(R.string.stop_mesh_action),
+                stopPending
+            )
             .build()
     }
 
@@ -743,16 +756,28 @@ class AetherMeshService : Service() {
         runCatching { (getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager)?.notify(NOTIFICATION_ID, buildServiceNotification()) }
     }
 
-    override fun onDestroy() {
+    private fun stopActiveTransports() {
         beaconJob?.cancel()
-        runCatching { unregisterReceiver(batteryReceiver) }
-        runCatching { unregisterReceiver(screenReceiver) }
+        beaconJob = null
+        radiosStarted = false
         bleTransceiver.stop()
         wifiDirectTransport.stop()
         wifiAwareTransport.stop()
         runCatching { if (wakeLock?.isHeld == true) wakeLock?.release() }
         wakeLock = null
         runCatching { webPortal?.stop() }
+        _radioState.value = _radioState.value.copy(
+            bleActive = false,
+            wifiDirectActive = false,
+            wifiAwareActive = false,
+            webPortalActive = false
+        )
+    }
+
+    override fun onDestroy() {
+        stopActiveTransports()
+        runCatching { unregisterReceiver(batteryReceiver) }
+        runCatching { unregisterReceiver(screenReceiver) }
         voiceCodec.release()
         router.stop()
         serviceScope.cancel()

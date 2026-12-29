@@ -89,7 +89,8 @@ fun AetherMeshScreen(
     onPickGalleryImage: () -> Unit,
     onScanQrFromGallery: () -> Unit,
     onScanQrFromCamera: () -> Unit = {},
-    onRequestBackgroundLocation: () -> Unit = {}
+    onRequestBackgroundLocation: () -> Unit = {},
+    onStopMeshService: () -> Unit = {}
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -287,6 +288,7 @@ fun AetherMeshScreen(
                         onRotateIdentity = { viewModel.rotateIdentityNow() },
                         onUrlCopied = { viewModel.showToast(urlCopiedMsg) },
                         onRequestBackgroundLocation = onRequestBackgroundLocation,
+                        onStopMeshService = onStopMeshService,
                         modifier = Modifier.weight(1f)
                     )
                 }
