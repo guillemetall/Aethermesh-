@@ -1,0 +1,36 @@
+<resources>
+    <string name="app_name">AetherMesh</string>
+    <string name="notif_title">AetherMesh attivo</string>
+    <string name="notif_sos_title">ALLERTA SOS RICEVUTA</string>
+    <string name="public_channel_name">Pubblico</string>
+    <string name="add_private_channel">+ Canale Privato</string>
+    <string name="cancel">Annulla</string>
+    <string name="close">Chiudi</string>
+    <string name="apply">Applica</string>
+    <string name="delete">Elimina</string>
+    <string name="pill_wifi_aware">Wi-Fi Aware</string>
+    <string name="tab_chat">Chat</string>
+    <string name="tab_nodes">Nodi</string>
+    <string name="tab_channels">Canali</string>
+    <string name="tab_network">Rete</string>
+    <string name="relay_section_title">Modalità Ripetitore / Ponte Cieco</string>
+    <string name="relay_section_desc">Inoltra pacchetti crittografati senza leggerli. SOS sempre inoltrato.</string>
+    <string name="relay_low_battery_notice">Risparmio auto (batteria ≤ 20%): ponte cieco in pausa, solo SOS.</string>
+    <string name="relay_mode_auto">Automatico</string>
+    <string name="relay_mode_always">Sempre attivo</string>
+    <string name="relay_mode_sos">Solo SOS</string>
+    <string name="bridge_relayed_label">Ponti ciechi inoltrati: %1$d</string>
+    <string name="power_section_title">Energia e Background</string>
+    <string name="power_section_desc">Evita che Android o ROM restrittive interrompano la mesh.</string>
+    <string name="battery_unrestricted_label">Batteria senza restrizioni</string>
+    <string name="battery_grant_action">Disattiva ottimizzazione</string>
+    <string name="battery_ok">Senza restrizioni</string>
+    <string name="bg_location_label">Posizione in background</string>
+    <string name="bg_location_grant">Consenti sempre</string>
+    <string name="bg_location_ok">Consentita</string>
+    <string name="rom_autostart_label">Avvio automatico (%1$s)</string>
+    <string name="rom_open_settings">Apri impostazioni</string>
+    <string name="language_section_title">Lingua / Language</string>
+    <string name="language_system_hint">Supporta Español, English, Português, Français, Deutsch e Italiano.</string>
+    <string name="language_open_settings">Lingua app</string>
+</resources>

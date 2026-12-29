@@ -1,0 +1,6 @@
+{
+  "name": "AetherMesh",
+  "description": "Red mesh descentralizada táctica con BLE Coded PHY S8, enrutamiento multisalto con modo puente, Wi-Fi Direct, portal web local, voz ADPCM y micro-imágenes WEBP.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

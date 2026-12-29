@@ -1,0 +1,255 @@
+package com.example
+
+import android.Manifest
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.ServiceConnection
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.os.Build
+import android.os.Bundle
+import android.os.IBinder
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.viewModels
+import androidx.core.content.ContextCompat
+import com.aethermesh.app.media.QrCodeHelper
+import com.aethermesh.app.service.AetherMeshService
+import com.aethermesh.app.ui.AetherMeshScreen
+import com.aethermesh.app.ui.AetherMeshViewModel
+import com.example.ui.theme.AetherMeshTheme
+
+class MainActivity : ComponentActivity() {
+
+    private val meshViewModel: AetherMeshViewModel by viewModels()
+    private var serviceBound = false
+
+    private val serviceConnection = object : ServiceConnection {
+        override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
+            val binder = service as? AetherMeshService.LocalBinder ?: return
+            serviceBound = true
+            meshViewModel.attachService(binder.getService())
+            meshViewModel.onPermissionsUpdated(countMissingPermissions())
+        }
+
+        override fun onServiceDisconnected(name: ComponentName?) {
+            serviceBound = false
+            meshViewModel.detachService()
+        }
+    }
+
+    private val permissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) {
+        val missing = countMissingPermissions()
+        meshViewModel.onPermissionsUpdated(missing)
+        startAndBindMeshService()
+    }
+
+    // Optional separate step for Android 10+ Background Location (required for reliable GPS in background/SOS)
+    private val backgroundLocationLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) {
+        meshViewModel.refreshPowerStatus()
+    }
+
+    // Zero-permission Photo Picker for micro-images
+    private val imagePickerLauncher = registerForActivityResult(
+        ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri == null) return@registerForActivityResult
+        decodeBitmapFromUri(uri)?.let { bmp ->
+            meshViewModel.sendMicroImageBitmap(bmp)
+        }
+    }
+
+    // Camera preview capture for micro-images
+    private val cameraPreviewLauncher = registerForActivityResult(
+        ActivityResultContracts.TakePicturePreview()
+    ) { bitmap ->
+        if (bitmap != null) {
+            meshViewModel.sendMicroImageBitmap(bitmap)
+        }
+    }
+
+    // Zero-permission Photo Picker to decode private channel QR codes offline
+    private val qrImagePickerLauncher = registerForActivityResult(
+        ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri == null) return@registerForActivityResult
+        val bmp = decodeBitmapFromUri(uri)
+        val decoded = bmp?.let { QrCodeHelper.decodeQrFromBitmap(it) }
+        if (decoded != null) {
+            meshViewModel.joinChannelFromQr(decoded)
+        } else {
+            meshViewModel.showToast("No se detectó un código QR válido en la imagen")
+        }
+    }
+
+    // Camera capture to decode private channel QR codes offline
+    private val qrCameraLauncher = registerForActivityResult(
+        ActivityResultContracts.TakePicturePreview()
+    ) { bitmap ->
+        if (bitmap == null) return@registerForActivityResult
+        val decoded = QrCodeHelper.decodeQrFromBitmap(bitmap)
+        if (decoded != null) {
+            meshViewModel.joinChannelFromQr(decoded)
+        } else {
+            meshViewModel.showToast("No se detectó un código QR válido en la foto")
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge()
+        super.onCreate(savedInstanceState)
+
+        setContent {
+            AetherMeshTheme {
+                AetherMeshScreen(
+                    viewModel = meshViewModel,
+                    onRequestPermissions = { requestAllMeshPermissions() },
+                    onLaunchCamera = { launchCameraIfPermitted() },
+                    onPickGalleryImage = {
+                        imagePickerLauncher.launch(
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                        )
+                    },
+                    onScanQrFromGallery = {
+                        qrImagePickerLauncher.launch(
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                        )
+                    },
+                    onScanQrFromCamera = { launchQrCameraIfPermitted() },
+                    onRequestBackgroundLocation = { requestBackgroundLocationIfNeeded() }
+                )
+            }
+        }
+
+        val missing = countMissingPermissions()
+        meshViewModel.onPermissionsUpdated(missing)
+        if (missing > 0) {
+            requestAllMeshPermissions()
+        } else {
+            startAndBindMeshService()
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        if (!serviceBound) {
+            val intent = Intent(this, AetherMeshService::class.java)
+            bindService(intent, serviceConnection, Context.BIND_AUTO_CREATE)
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        meshViewModel.refreshPowerStatus()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (serviceBound) {
+            runCatching { unbindService(serviceConnection) }
+            serviceBound = false
+            meshViewModel.detachService()
+        }
+    }
+
+    private fun requestBackgroundLocationIfNeeded() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            meshViewModel.refreshPowerStatus()
+            return
+        }
+        val fineGranted = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+        if (!fineGranted) {
+            permissionLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+            return
+        }
+        val bgGranted = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_BACKGROUND_LOCATION) == PackageManager.PERMISSION_GRANTED
+        if (!bgGranted) {
+            backgroundLocationLauncher.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+        } else {
+            meshViewModel.refreshPowerStatus()
+        }
+    }
+
+    private fun launchCameraIfPermitted() {
+        val granted = ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+        if (granted) {
+            cameraPreviewLauncher.launch(null)
+        } else {
+            meshViewModel.showToast("Concede permiso de cámara para tomar fotos comprimidas")
+            permissionLauncher.launch(arrayOf(Manifest.permission.CAMERA))
+        }
+    }
+
+    private fun launchQrCameraIfPermitted() {
+        val granted = ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+        if (granted) {
+            qrCameraLauncher.launch(null)
+        } else {
+            meshViewModel.showToast("Concede permiso de cámara para escanear códigos QR")
+            permissionLauncher.launch(arrayOf(Manifest.permission.CAMERA))
+        }
+    }
+
+    private fun decodeBitmapFromUri(uri: android.net.Uri): Bitmap? {
+        return runCatching {
+            contentResolver.openInputStream(uri)?.use { stream ->
+                BitmapFactory.decodeStream(stream)
+            }
+        }.getOrNull()
+    }
+
+    private fun requiredRuntimePermissions(): List<String> {
+        val perms = mutableListOf(
+            Manifest.permission.ACCESS_FINE_LOCATION,
+            Manifest.permission.ACCESS_COARSE_LOCATION,
+            Manifest.permission.RECORD_AUDIO,
+            Manifest.permission.CAMERA
+        )
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            perms.add(Manifest.permission.BLUETOOTH_SCAN)
+            perms.add(Manifest.permission.BLUETOOTH_ADVERTISE)
+            perms.add(Manifest.permission.BLUETOOTH_CONNECT)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            perms.add(Manifest.permission.NEARBY_WIFI_DEVICES)
+            perms.add(Manifest.permission.POST_NOTIFICATIONS)
+        }
+        return perms
+    }
+
+    private fun countMissingPermissions(): Int {
+        return requiredRuntimePermissions().count { perm ->
+            ContextCompat.checkSelfPermission(this, perm) != PackageManager.PERMISSION_GRANTED
+        }
+    }
+
+    private fun requestAllMeshPermissions() {
+        val missing = requiredRuntimePermissions().filter { perm ->
+            ContextCompat.checkSelfPermission(this, perm) != PackageManager.PERMISSION_GRANTED
+        }
+        if (missing.isNotEmpty()) {
+            permissionLauncher.launch(missing.toTypedArray())
+        } else {
+            startAndBindMeshService()
+        }
+    }
+
+    private fun startAndBindMeshService() {
+        val intent = Intent(this, AetherMeshService::class.java).apply {
+            action = AetherMeshService.ACTION_START
+        }
+        runCatching { ContextCompat.startForegroundService(this, intent) }
+        if (!serviceBound) {
+            bindService(intent, serviceConnection, Context.BIND_AUTO_CREATE)
+        }
+    }
+}
