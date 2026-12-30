@@ -50,6 +50,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -93,7 +95,7 @@ fun NodesTabView(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = stringResource(R.string.nodes_nearby_count, peers.size),
+                    text = stringResource(R.string.nodes_list_title),
                     style = MaterialTheme.typography.titleMedium,
                     color = MeshTextPrimary,
                     fontWeight = FontWeight.Bold
@@ -193,13 +195,18 @@ private fun TacticalRadarCard(peers: List<NeighborNode>) {
             modifier = Modifier.padding(16.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
+            val radarDesc = stringResource(R.string.radar_cd_nodes, peers.size)
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(190.dp),
                 contentAlignment = Alignment.Center
             ) {
-                Canvas(modifier = Modifier.size(180.dp)) {
+                Canvas(
+                    modifier = Modifier
+                        .size(180.dp)
+                        .semantics { contentDescription = radarDesc }
+                ) {
                     val c = Offset(size.width / 2f, size.height / 2f)
                     val maxR = size.minDimension / 2f
 

@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import org.json.JSONObject
@@ -69,6 +70,14 @@ class AetherMeshRouter(
         const val DENSE_MESH_BACKOFF_MS = 80L
         const val RREQ_COOLDOWN_MS = 15_000L
         const val LOW_BATTERY_RELAY_THRESHOLD = 20
+
+        fun sanitizeRemoteAlias(raw: String?, fallbackId: Int): String {
+            val cleaned = raw.orEmpty()
+                .replace(Regex("[\\p{Cntrl}]+"), " ")
+                .trim()
+                .take(24)
+            return cleaned.ifEmpty { "Peer-${AetherCrypto.formatShortId(fallbackId).take(4)}" }
+        }
     }
 
     data class CachedRoute(
@@ -237,9 +246,10 @@ class AetherMeshRouter(
 
     fun restoreMessages(history: List<MeshMessage>) {
         if (history.isEmpty()) return
-        val existingIds = _messages.value.mapTo(mutableSetOf()) { it.id }
-        val merged = (history.filter { it.id !in existingIds } + _messages.value).takeLast(300)
-        _messages.value = merged
+        _messages.update { current ->
+            val existingIds = current.mapTo(mutableSetOf()) { it.id }
+            (history.filter { it.id !in existingIds } + current).takeLast(300)
+        }
     }
 
     fun addOrUpdateChannel(channel: MeshChannel) {
@@ -932,7 +942,7 @@ class AetherMeshRouter(
     private fun handleBeacon(packet: AetherPacket, rssi: Int, transport: TransportType, bluetoothAddress: String?) {
         runCatching {
             val json = JSONObject(packet.payload.toString(Charsets.UTF_8))
-            val alias = json.optString("alias", "Peer-${AetherCrypto.formatShortId(packet.srcId).take(4)}")
+            val alias = sanitizeRemoteAlias(json.optString("alias", ""), packet.srcId)
             val bat = json.optInt("bat", packet.batteryPct)
             val wifiCap = json.optBoolean("wifi", false)
             val pkB64 = json.optString("pk", "")
@@ -987,8 +997,10 @@ class AetherMeshRouter(
         val targetMsgId = ByteBuffer.wrap(packet.payload).order(ByteOrder.BIG_ENDIAN).int
         val complete = fragmentationManager.onSelectiveAckReceived(packet.payload)
         if (complete) {
-            _messages.value = _messages.value.map { msg ->
-                if (msg.msgId == targetMsgId) msg.copy(status = DeliveryStatus.DELIVERED) else msg
+            _messages.update { current ->
+                current.map { msg ->
+                    if (msg.msgId == targetMsgId) msg.copy(status = DeliveryStatus.DELIVERED) else msg
+                }
             }
         }
     }
@@ -1004,7 +1016,7 @@ class AetherMeshRouter(
                     id = UUID.randomUUID().toString(),
                     msgId = packet.msgId,
                     senderId = packet.srcId,
-                    senderAlias = json.optString("alias", aliasOf(packet.srcId)),
+                    senderAlias = sanitizeRemoteAlias(json.optString("alias", aliasOf(packet.srcId)), packet.srcId),
                     destinationId = packet.dstId,
                     channelHash = if (packet.isChannelScoped) packet.channelHash else null,
                     isOutgoing = false,
@@ -1039,7 +1051,7 @@ class AetherMeshRouter(
                     id = UUID.randomUUID().toString(),
                     msgId = packet.msgId,
                     senderId = packet.srcId,
-                    senderAlias = json.optString("alias", aliasOf(packet.srcId)),
+                    senderAlias = sanitizeRemoteAlias(json.optString("alias", aliasOf(packet.srcId)), packet.srcId),
                     destinationId = packet.dstId,
                     channelHash = if (packet.isChannelScoped) packet.channelHash else null,
                     isOutgoing = false,
@@ -1137,7 +1149,7 @@ class AetherMeshRouter(
                 id = UUID.randomUUID().toString(),
                 msgId = packet.msgId,
                 senderId = packet.srcId,
-                senderAlias = json.optString("alias", aliasOf(packet.srcId)),
+                senderAlias = sanitizeRemoteAlias(json.optString("alias", aliasOf(packet.srcId)), packet.srcId),
                 destinationId = AetherPacket.BROADCAST_ID,
                 channelHash = AetherCrypto.PUBLIC_CHANNEL_HASH,
                 isOutgoing = false,
@@ -1313,7 +1325,7 @@ class AetherMeshRouter(
     }
 
     fun appendMessage(message: MeshMessage) {
-        _messages.value = (_messages.value + message).takeLast(300)
+        _messages.update { current -> (current + message).takeLast(300) }
     }
 
     fun emitSystemMessage(text: String, channelHash: Short? = AetherCrypto.PUBLIC_CHANNEL_HASH) {

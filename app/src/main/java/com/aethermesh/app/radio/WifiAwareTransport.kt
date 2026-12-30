@@ -20,6 +20,7 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import androidx.core.content.ContextCompat
+import com.aethermesh.app.util.ErrorLogStore
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -43,6 +44,8 @@ class WifiAwareTransport(
         private const val FRAG_HEADER_SIZE = 5
         private const val MAX_NAN_CHUNK_BYTES = 220
         private const val REASSEMBLY_TIMEOUT_MS = 10_000L
+        private const val MAX_CHUNKS = 48
+        private const val MAX_ACTIVE_REASSEMBLIES = 64
     }
 
     private data class ReassemblyBuffer(
@@ -125,6 +128,7 @@ class WifiAwareTransport(
             }
         }.onFailure { err ->
             Log.w(TAG, "Wi-Fi Aware start failed: ${err.message}")
+            ErrorLogStore.recordWarn(TAG, "Wi-Fi Aware start failed", err)
             _statusText.value = "Wi-Fi Aware inactivo"
         }
     }
@@ -145,10 +149,12 @@ class WifiAwareTransport(
                 override fun onAttachFailed() {
                     _isActive.value = false
                     _statusText.value = "Fallo attach Wi-Fi Aware"
+                    ErrorLogStore.recordWarn(TAG, "Wi-Fi Aware attach failed")
                 }
             }, mainHandler)
         }.onFailure { err ->
             Log.w(TAG, "attach err: ${err.message}")
+            ErrorLogStore.recordWarn(TAG, "Wi-Fi Aware attach exception", err)
         }
     }
 
@@ -229,7 +235,7 @@ class WifiAwareTransport(
         val tag = buf.short.toInt() and 0xFFFF
         val idx = buf.get().toInt() and 0xFF
         val total = buf.get().toInt() and 0xFF
-        if (total <= 0 || idx >= total) return
+        if (total <= 0 || total > MAX_CHUNKS || idx >= total) return
 
         val payload = ByteArray(data.size - FRAG_HEADER_SIZE)
         System.arraycopy(data, FRAG_HEADER_SIZE, payload, 0, payload.size)
@@ -243,7 +249,13 @@ class WifiAwareTransport(
         val key = "$peerLabel:$tag"
         val now = System.currentTimeMillis()
         reassemblyMap.entries.removeIf { now - it.value.createdAtMs > REASSEMBLY_TIMEOUT_MS }
-        val reassembly = reassemblyMap.getOrPut(key) { ReassemblyBuffer(total, now) }
+        val reassembly = reassemblyMap[key] ?: run {
+            if (reassemblyMap.size >= MAX_ACTIVE_REASSEMBLIES) {
+                reassemblyMap.entries.minByOrNull { it.value.createdAtMs }?.key?.let { reassemblyMap.remove(it) }
+            }
+            val created = ReassemblyBuffer(total, now)
+            reassemblyMap.putIfAbsent(key, created) ?: created
+        }
         reassembly.parts[idx] = payload
         if (reassembly.parts.size == reassembly.totalParts) {
             reassemblyMap.remove(key)

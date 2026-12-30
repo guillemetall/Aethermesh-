@@ -202,4 +202,70 @@ object PowerAndRomHelper {
             )
         }
     }
+
+    private const val PREFS_LINKS = "aethermesh_links_prefs"
+    private const val KEY_UPDATES_URL = "updates_https_url"
+    private const val KEY_KOFI_URL = "kofi_https_url"
+
+    fun isValidHttpsUrl(raw: String?): Boolean {
+        val clean = raw?.trim() ?: return false
+        if (clean.isEmpty() || clean.length > 512) return false
+        return runCatching {
+            val uri = java.net.URI(clean)
+            uri.scheme.equals("https", ignoreCase = true) &&
+                !uri.host.isNullOrBlank() &&
+                uri.host.contains('.') &&
+                uri.userInfo == null
+        }.getOrDefault(false)
+    }
+
+    fun getUpdatesUrl(context: Context, defaultFromRes: String = ""): String {
+        val saved = context.getSharedPreferences(PREFS_LINKS, Context.MODE_PRIVATE)
+            .getString(KEY_UPDATES_URL, "")
+            .orEmpty()
+        return if (isValidHttpsUrl(saved)) saved else defaultFromRes.trim().takeIf { isValidHttpsUrl(it) }.orEmpty()
+    }
+
+    fun saveUpdatesUrl(context: Context, url: String): Boolean {
+        val clean = url.trim()
+        if (!isValidHttpsUrl(clean)) return false
+        context.getSharedPreferences(PREFS_LINKS, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_UPDATES_URL, clean)
+            .apply()
+        return true
+    }
+
+    fun getKofiUrl(context: Context, defaultFromRes: String = ""): String {
+        val saved = context.getSharedPreferences(PREFS_LINKS, Context.MODE_PRIVATE)
+            .getString(KEY_KOFI_URL, "")
+            .orEmpty()
+        return if (isValidHttpsUrl(saved)) saved else defaultFromRes.trim().takeIf { isValidHttpsUrl(it) }.orEmpty()
+    }
+
+    fun saveKofiUrl(context: Context, url: String): Boolean {
+        val clean = url.trim()
+        if (!isValidHttpsUrl(clean)) return false
+        context.getSharedPreferences(PREFS_LINKS, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_KOFI_URL, clean)
+            .apply()
+        return true
+    }
+
+    fun openExternalHttpsUrl(context: Context, url: String): Boolean {
+        val clean = url.trim()
+        if (!isValidHttpsUrl(clean)) return false
+        return runCatching {
+            context.startActivity(
+                Intent(Intent.ACTION_VIEW, Uri.parse(clean)).apply {
+                    addCategory(Intent.CATEGORY_BROWSABLE)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+            )
+            true
+        }.onFailure { err ->
+            ErrorLogStore.recordWarn("ExternalLink", "Failed opening HTTPS link", err)
+        }.getOrDefault(false)
+    }
 }

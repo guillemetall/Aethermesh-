@@ -161,4 +161,75 @@
     <string name="stop_mesh_action">Stop</string>
     <string name="stop_mesh_section_title">Stop AetherMesh</string>
     <string name="stop_mesh_section_desc">Stops BLE, Wi-Fi Direct, Wi-Fi Aware, Web Portal and releases the WakeLock to save battery.</string>
+
+    <string name="portal_pin_label">Session PIN: %1$s</string>
+
+    <string name="device_caps_section_title">Device Hardware &amp; Radios</string>
+    <string name="device_caps_section_desc">Detected Bluetooth, Wi-Fi and hardware capabilities on this device.</string>
+    <string name="caps_group_system">System &amp; Model</string>
+    <string name="caps_group_bluetooth">Bluetooth Low Energy (BLE)</string>
+    <string name="caps_group_wifi">Wi-Fi P2P &amp; Bands</string>
+    <string name="caps_group_security">Sensors &amp; Security</string>
+    <string name="caps_supported">Supported</string>
+    <string name="caps_not_supported">Unsupported</string>
+    <string name="caps_enabled">Active</string>
+    <string name="caps_disabled">Off</string>
+    <string name="caps_available">Available</string>
+    <string name="caps_standby">Standby</string>
+    <string name="caps_model">Model / App</string>
+    <string name="caps_android">Android / API</string>
+    <string name="caps_rom_abi">ROM / ABI</string>
+    <string name="caps_ble_le">Bluetooth LE</string>
+    <string name="caps_ble_state">Bluetooth State</string>
+    <string name="caps_ble_coded">Coded PHY LR (S8/S2)</string>
+    <string name="caps_ble_ext_adv">Ext. Advertising (BT 5+)</string>
+    <string name="caps_ble_2m">PHY 2M High Speed</string>
+    <string name="caps_ble_multi_adv">Multi-Advertising</string>
+    <string name="caps_ble_offload">HW Filter / Batch</string>
+    <string name="caps_wifi_direct">Wi-Fi Direct (P2P)</string>
+    <string name="caps_wifi_aware">Wi-Fi Aware (NAN)</string>
+    <string name="caps_wifi_bands">Wi-Fi Bands</string>
+    <string name="caps_wifi_rtt">Wi-Fi RTT (802.11mc)</string>
+    <string name="caps_hw_keystore">HW Keystore Vault</string>
+    <string name="caps_sensors">GPS / Mic / Camera</string>
+
+    <string name="error_log_section_title">Offline Error Log</string>
+    <string name="error_log_section_desc">Local diagnostic history for radio, permission, or crash events. Never logs keys or leaves the device.</string>
+    <string name="error_log_empty">No errors recorded on this device.</string>
+    <string name="error_log_count">%1$d events logged</string>
+    <string name="error_log_copy">Copy</string>
+    <string name="error_log_clear">Clear</string>
+    <string name="error_log_copied">Error log copied to clipboard</string>
+    <string name="error_log_cleared">Error log cleared</string>
+
+    <string name="radar_cd_empty">AetherMesh radar listening on %1$s</string>
+    <string name="radar_cd_nodes">Tactical radar showing %1$d nearby nodes</string>
+
+    <string name="nodes_list_title">Detected nodes</string>
+    <string name="network_group_mesh">Mesh operation</string>
+    <string name="network_group_identity">Identity &amp; encryption</string>
+    <string name="network_group_device">Device, power &amp; hardware</string>
+    <string name="network_group_support">Diagnostics, updates &amp; support</string>
+    <string name="rom_autostart_generic">Manufacturer autostart &amp; battery</string>
+
+    <string name="updates_section_title">Updates &amp; support</string>
+    <string name="updates_version_label">Installed version: %1$s</string>
+    <string name="updates_section_desc">Manually check for new releases when online or support ongoing development.</string>
+    <string name="updates_check_button">Check for updates</string>
+    <string name="kofi_button_label">Buy me a Ko-fi</string>
+    <string name="default_updates_url"></string>
+    <string name="default_kofi_url"></string>
+    <string name="link_edit_cd">Edit link</string>
+    <string name="link_dialog_updates_title">Updates link</string>
+    <string name="link_dialog_kofi_title">Ko-fi link</string>
+    <string name="link_dialog_updates_desc">Enter the HTTPS URL of your GitHub Releases page to open it in the browser.</string>
+    <string name="link_dialog_kofi_desc">Enter your HTTPS Ko-fi URL to open the support page in the browser.</string>
+    <string name="link_save_and_open">Save &amp; open</string>
+    <string name="link_invalid_https">Use a valid URL starting with https://</string>
+    <string name="link_open_error">No compatible browser found on this device</string>
+
+    <string name="bluetooth_off_title">Bluetooth is turned off</string>
+    <string name="bluetooth_off_body">Turn on the Bluetooth radio to discover nearby nodes and transmit across the AetherMesh network.</string>
+    <string name="bluetooth_off_action">Turn on Bluetooth</string>
+    <string name="bluetooth_still_off_toast">Bluetooth is still off. Tap Turn on Bluetooth whenever you are ready.</string>
 </resources>

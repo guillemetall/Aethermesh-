@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -59,6 +60,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -320,7 +323,8 @@ private fun SosAlertCard(
                     },
                     color = MeshVoid.copy(alpha = 0.55f),
                     shape = RoundedCornerShape(10.dp),
-                    border = BorderStroke(1.dp, MeshRed.copy(alpha = 0.5f))
+                    border = BorderStroke(1.dp, MeshRed.copy(alpha = 0.5f)),
+                    modifier = Modifier.heightIn(min = 48.dp)
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
@@ -594,11 +598,16 @@ fun EmptyRadarState(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
+        val radarDesc = stringResource(R.string.radar_cd_empty, peerAlias ?: channelTitle)
         Box(
             modifier = Modifier.size(140.dp),
             contentAlignment = Alignment.Center
         ) {
-            Canvas(modifier = Modifier.fillMaxSize()) {
+            Canvas(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .semantics { contentDescription = radarDesc }
+            ) {
                 val maxR = size.minDimension / 2f
                 drawCircle(
                     color = MeshCyan.copy(alpha = 0.14f),

@@ -47,6 +47,9 @@ import com.aethermesh.app.radio.BleMeshTransceiver
 import com.aethermesh.app.radio.WifiAwareTransport
 import com.aethermesh.app.radio.WifiDirectTransport
 import com.aethermesh.app.routing.AetherMeshRouter
+import com.aethermesh.app.util.DeviceCapabilities
+import com.aethermesh.app.util.DeviceCapabilitiesInspector
+import com.aethermesh.app.util.ErrorLogStore
 import com.aethermesh.app.util.PowerAndRomHelper
 import android.location.LocationListener
 import android.os.Looper
@@ -120,6 +123,7 @@ class AetherMeshService : Service() {
     private var webPortal: LocalWebPortal? = null
     private val _webPortalActive = MutableStateFlow(false)
     private val _webPortalUrl = MutableStateFlow(LocalWebPortal.DEFAULT_HOTSPOT_URL)
+    private val _webPortalToken = MutableStateFlow("")
 
     private val _radioState = MutableStateFlow(MeshRadioState())
     val radioState: StateFlow<MeshRadioState> = _radioState.asStateFlow()
@@ -163,6 +167,8 @@ class AetherMeshService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        ErrorLogStore.init(applicationContext)
+        KeystoreVault.init(applicationContext)
         val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val savedPass = KeystoreVault.decrypt(prefs.getString(KEY_PASSPHRASE, null))
             ?.takeIf { it.isNotBlank() }
@@ -267,7 +273,11 @@ class AetherMeshService : Service() {
             0
         }
         runCatching { ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, fgsType) }
-            .onFailure { runCatching { startForeground(NOTIFICATION_ID, notification) } }
+            .onFailure { err ->
+                ErrorLogStore.recordWarn(TAG, "ServiceCompat.startForeground fallback", err)
+                runCatching { startForeground(NOTIFICATION_ID, notification) }
+                    .onFailure { inner -> ErrorLogStore.recordError(TAG, "startForeground failed", inner) }
+            }
     }
 
     @SuppressLint("WakelockTimeout")
@@ -291,8 +301,10 @@ class AetherMeshService : Service() {
     }
 
     fun refreshSystemPowerStatus() {
+        bleTransceiver.refreshBluetoothState()
         _radioState.update {
             it.copy(
+                bluetoothRadioEnabled = bleTransceiver.bluetoothEnabled.value,
                 wifiAwareSupported = wifiAwareTransport.isSupported.value,
                 wifiAwareActive = wifiAwareTransport.isActive.value,
                 wifiAwarePeersCount = wifiAwareTransport.peerCount.value,
@@ -303,6 +315,14 @@ class AetherMeshService : Service() {
                 gcmAadEnabled = true
             )
         }
+    }
+
+    fun inspectDeviceCapabilities(): DeviceCapabilities {
+        return DeviceCapabilitiesInspector.inspect(
+            context = applicationContext,
+            bleTransceiver = bleTransceiver,
+            wifiAwareTransport = wifiAwareTransport
+        )
     }
 
     fun startAllTransports() {
@@ -404,6 +424,15 @@ class AetherMeshService : Service() {
         }
 
         serviceScope.launch {
+            bleTransceiver.bluetoothEnabled.collect { enabled ->
+                _radioState.update { it.copy(bluetoothRadioEnabled = enabled) }
+                if (enabled) {
+                    bleTransceiver.start(router.buildBeaconPacket().toByteArray())
+                }
+            }
+        }
+
+        serviceScope.launch {
             combine(
                 wifiAwareTransport.isSupported,
                 wifiAwareTransport.isActive,
@@ -420,11 +449,23 @@ class AetherMeshService : Service() {
         }
 
         serviceScope.launch {
-            combine(_webPortalActive, _webPortalUrl, router.neighbors) { on, url, peers -> Triple(on, url, peers.size) }
-                .collect { (on, url, count) ->
-                    bleTransceiver.setNeighborCount(count)
-                    _radioState.update { it.copy(webPortalActive = on, webPortalUrl = url, peerCount = count) }
+            combine(_webPortalActive, _webPortalUrl, _webPortalToken, router.neighbors) { on, url, token, peers ->
+                arrayOf<Any>(on, url, token, peers.size)
+            }.collect { arr ->
+                val on = arr[0] as Boolean
+                val url = arr[1] as String
+                val token = arr[2] as String
+                val count = arr[3] as Int
+                bleTransceiver.setNeighborCount(count)
+                _radioState.update {
+                    it.copy(
+                        webPortalActive = on,
+                        webPortalUrl = url,
+                        webPortalToken = token,
+                        peerCount = count
+                    )
                 }
+            }
         }
 
         serviceScope.launch { router.sosAlerts.collect { alert -> triggerSosFeedback(alert) } }
@@ -618,19 +659,24 @@ class AetherMeshService : Service() {
         val portal = webPortal ?: return false
         return if (enable) {
             runCatching {
+                val token = portal.rotateSessionToken()
                 if (!portal.isAlive) portal.start(fi.iki.elonen.NanoHTTPD.SOCKET_READ_TIMEOUT, false)
+                _webPortalToken.value = token
                 _webPortalUrl.value = portal.getAccessibleUrl()
                 _webPortalActive.value = true
-                router.emitSystemMessage("Portal Web activo en ${_webPortalUrl.value}")
+                router.emitSystemMessage("Portal Web activo (PIN $token) en ${_webPortalUrl.value}")
                 true
             }.getOrElse { err ->
                 Log.e(TAG, "NanoHTTPD err: ${err.message}")
+                ErrorLogStore.recordError(TAG, "NanoHTTPD portal failed to start", err)
                 _webPortalActive.value = false
+                _webPortalToken.value = ""
                 false
             }
         } else {
             runCatching { portal.stop() }
             _webPortalActive.value = false
+            _webPortalToken.value = ""
             router.emitSystemMessage("Portal Web local desactivado")
             true
         }
@@ -680,6 +726,8 @@ class AetherMeshService : Service() {
                 delay(8_000L)
                 runCatching { lm.removeUpdates(listener) }
             }
+        }.onFailure { err ->
+            ErrorLogStore.recordWarn(TAG, "GPS location request failed", err)
         }
     }
 
@@ -796,12 +844,14 @@ class AetherMeshService : Service() {
         runCatching { if (wakeLock?.isHeld == true) wakeLock?.release() }
         wakeLock = null
         runCatching { webPortal?.stop() }
+        _webPortalToken.value = ""
         _radioState.update {
             it.copy(
                 bleActive = false,
                 wifiDirectActive = false,
                 wifiAwareActive = false,
-                webPortalActive = false
+                webPortalActive = false,
+                webPortalToken = ""
             )
         }
     }

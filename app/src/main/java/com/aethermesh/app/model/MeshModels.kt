@@ -97,6 +97,7 @@ data class MeshTelemetry(
 
 @Immutable
 data class MeshRadioState(
+    val bluetoothRadioEnabled: Boolean = true,
     val bleActive: Boolean = false,
     val blePhyMode: BlePhyMode = BlePhyMode.INACTIVE,
     val bleExtendedSupported: Boolean = false,
@@ -113,6 +114,7 @@ data class MeshRadioState(
     val gcmAadEnabled: Boolean = true,
     val webPortalActive: Boolean = false,
     val webPortalUrl: String = "http://192.168.43.1:8080",
+    val webPortalToken: String = "",
     val peerCount: Int = 0,
     val statusMessage: String = "Iniciando radios…"
 )

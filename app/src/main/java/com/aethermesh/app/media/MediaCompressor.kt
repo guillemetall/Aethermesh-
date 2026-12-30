@@ -37,6 +37,7 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 
 import com.aethermesh.app.model.BlePhyMode
+import com.aethermesh.app.util.ErrorLogStore
 
 /**
  * Adaptive media bitrate profiles keyed to the active radio tier so BLE Coded S8,
@@ -801,6 +802,7 @@ class AudioVoiceCodec(
             true
         }.getOrElse { err ->
             Log.e(TAG, "AudioRecord start failed: ${err.message}")
+            ErrorLogStore.recordError(TAG, "AudioRecord start failed", err)
             cleanupRecorder()
             false
         }
@@ -867,7 +869,10 @@ class AudioVoiceCodec(
                     if (elapsed >= durationMs + 60L) break
                     delay(50L)
                 }
-            }.onFailure { err -> Log.e(TAG, "AudioTrack error: ${err.message}") }.also { stopPlayback() }
+            }.onFailure { err ->
+                Log.e(TAG, "AudioTrack error: ${err.message}")
+                ErrorLogStore.recordError(TAG, "AudioTrack playback failed", err)
+            }.also { stopPlayback() }
         }
     }
 

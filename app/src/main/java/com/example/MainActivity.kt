@@ -1,6 +1,8 @@
 package com.example
 
 import android.Manifest
+import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -18,10 +20,12 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.core.content.ContextCompat
+import com.aethermesh.app.crypto.KeystoreVault
 import com.aethermesh.app.media.QrCodeHelper
 import com.aethermesh.app.service.AetherMeshService
 import com.aethermesh.app.ui.AetherMeshScreen
 import com.aethermesh.app.ui.AetherMeshViewModel
+import com.aethermesh.app.util.ErrorLogStore
 import com.aethermesh.app.util.PowerAndRomHelper
 import com.example.ui.theme.AetherMeshTheme
 
@@ -33,6 +37,7 @@ class MainActivity : ComponentActivity() {
 
     private val meshViewModel: AetherMeshViewModel by viewModels()
     private var serviceBound = false
+    private var bluetoothPromptShown = false
 
     private val serviceConnection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
@@ -48,12 +53,24 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private val enableBluetoothLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        meshViewModel.refreshPowerStatus()
+        if (!isBluetoothAdapterOff()) {
+            startAndBindMeshService()
+        } else if (result.resultCode != RESULT_OK) {
+            meshViewModel.showToast(getString(R.string.bluetooth_still_off_toast))
+        }
+    }
+
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) {
         val missing = countMissingPermissions()
         meshViewModel.onPermissionsUpdated(missing)
         startAndBindMeshService()
+        promptEnableBluetooth(force = false)
     }
 
     // Optional separate step for Android 10+ Background Location (required for reliable GPS in background/SOS)
@@ -112,6 +129,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        ErrorLogStore.init(applicationContext)
+        KeystoreVault.init(applicationContext)
 
         setContent {
             AetherMeshTheme {
@@ -131,6 +150,7 @@ class MainActivity : ComponentActivity() {
                     },
                     onScanQrFromCamera = { launchQrCameraIfPermitted() },
                     onRequestBackgroundLocation = { requestBackgroundLocationIfNeeded() },
+                    onRequestEnableBluetooth = { promptEnableBluetooth(force = true) },
                     onStopMeshService = { stopMeshAndExit() }
                 )
             }
@@ -142,6 +162,7 @@ class MainActivity : ComponentActivity() {
             requestAllMeshPermissions()
         } else {
             startAndBindMeshService()
+            promptEnableBluetooth(force = false)
         }
     }
 
@@ -158,6 +179,9 @@ class MainActivity : ComponentActivity() {
         if (serviceBound) {
             meshViewModel.onPermissionsUpdated(countMissingPermissions())
             meshViewModel.refreshPowerStatus()
+        }
+        if (!bluetoothPromptShown && hasBluetoothConnectPermission()) {
+            promptEnableBluetooth(force = false)
         }
     }
 
@@ -213,6 +237,8 @@ class MainActivity : ComponentActivity() {
             contentResolver.openInputStream(uri)?.use { stream ->
                 BitmapFactory.decodeStream(stream)
             }
+        }.onFailure { err ->
+            ErrorLogStore.recordWarn("MainActivity", "Bitmap decode from URI failed", err)
         }.getOrNull()
     }
 
@@ -249,6 +275,34 @@ class MainActivity : ComponentActivity() {
             permissionLauncher.launch(missing.toTypedArray())
         } else {
             startAndBindMeshService()
+            promptEnableBluetooth(force = false)
+        }
+    }
+
+    private fun hasBluetoothConnectPermission(): Boolean {
+        return Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
+            ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
+    }
+
+    private fun isBluetoothAdapterOff(): Boolean {
+        val bm = getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager ?: return false
+        val adapter = bm.adapter ?: return false
+        return !adapter.isEnabled
+    }
+
+    private fun promptEnableBluetooth(force: Boolean) {
+        if (!isBluetoothAdapterOff()) return
+        if (!hasBluetoothConnectPermission()) {
+            if (force) requestAllMeshPermissions()
+            return
+        }
+        if (!force && bluetoothPromptShown) return
+        bluetoothPromptShown = true
+        runCatching {
+            enableBluetoothLauncher.launch(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE))
+        }.onFailure { err ->
+            ErrorLogStore.recordWarn("MainActivity", "ACTION_REQUEST_ENABLE launch failed", err)
+            meshViewModel.showToast(getString(R.string.bluetooth_still_off_toast))
         }
     }
 

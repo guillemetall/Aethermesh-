@@ -17,6 +17,9 @@ import com.aethermesh.app.model.NeighborNode
 import com.aethermesh.app.model.RelayMode
 import com.aethermesh.app.service.AetherMeshService
 import com.aethermesh.app.ui.components.CompassTarget
+import com.aethermesh.app.util.DeviceCapabilities
+import com.aethermesh.app.util.ErrorLogEntry
+import com.aethermesh.app.util.ErrorLogStore
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -69,7 +72,8 @@ data class AetherUiState(
     val previewImageBytes: ByteArray? = null,
     val compassTarget: CompassTarget? = null,
     val compassUserLocation: Pair<Double, Double>? = null,
-    val missingPermissionsCount: Int = 0
+    val missingPermissionsCount: Int = 0,
+    val deviceCapabilities: DeviceCapabilities = DeviceCapabilities()
 ) {
     val activeChannel: MeshChannel
         get() = channels.firstOrNull { it.channelHash == activeChannelHash } ?: MeshChannel.publicDefault()
@@ -124,6 +128,8 @@ class AetherMeshViewModel : ViewModel() {
     private val _toastEvents = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val toastEvents: SharedFlow<String> = _toastEvents.asSharedFlow()
 
+    val errorLogs: StateFlow<List<ErrorLogEntry>> = ErrorLogStore.entries
+
     private var boundService: AetherMeshService? = null
     private val observerJobs = mutableListOf<Job>()
 
@@ -149,7 +155,8 @@ class AetherMeshViewModel : ViewModel() {
                 radioState = service.radioState.value,
                 nodeAlias = initialTel.alias,
                 nodeIdHex = initialTel.nodeIdHex,
-                imageConfig = service.imageConfig.value
+                imageConfig = service.imageConfig.value,
+                deviceCapabilities = service.inspectDeviceCapabilities()
             )
         }
 
@@ -215,7 +222,14 @@ class AetherMeshViewModel : ViewModel() {
         }
         observerJobs += viewModelScope.launch {
             service.radioState.collect { radio ->
-                _uiState.update { it.copy(radioState = radio) }
+                _uiState.update { current ->
+                    val caps = if (current.radioState.bluetoothRadioEnabled != radio.bluetoothRadioEnabled) {
+                        service.inspectDeviceCapabilities()
+                    } else {
+                        current.deviceCapabilities
+                    }
+                    current.copy(radioState = radio, deviceCapabilities = caps)
+                }
             }
         }
         observerJobs += viewModelScope.launch {
@@ -264,10 +278,16 @@ class AetherMeshViewModel : ViewModel() {
     }
 
     fun onPermissionsUpdated(missingCount: Int) {
-        _uiState.update { it.copy(missingPermissionsCount = missingCount) }
-        boundService?.refreshSystemPowerStatus()
+        val svc = boundService
+        svc?.refreshSystemPowerStatus()
+        _uiState.update {
+            it.copy(
+                missingPermissionsCount = missingCount,
+                deviceCapabilities = svc?.inspectDeviceCapabilities() ?: it.deviceCapabilities
+            )
+        }
         if (missingCount == 0) {
-            boundService?.startAllTransports()
+            svc?.startAllTransports()
         }
     }
 
@@ -275,9 +295,14 @@ class AetherMeshViewModel : ViewModel() {
         val svc = boundService ?: return
         svc.refreshSystemPowerStatus()
         svc.router.refreshTelemetryNow()
+        _uiState.update { it.copy(deviceCapabilities = svc.inspectDeviceCapabilities()) }
         if (_uiState.value.missingPermissionsCount == 0) {
             svc.startAllTransports()
         }
+    }
+
+    fun clearErrorLogs() {
+        ErrorLogStore.clear()
     }
 
     fun selectTab(tab: AetherTab) {

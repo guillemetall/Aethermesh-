@@ -161,4 +161,75 @@
     <string name="stop_mesh_action">Parar</string>
     <string name="stop_mesh_section_title">Desligar AetherMesh</string>
     <string name="stop_mesh_section_desc">Desliga BLE, Wi-Fi Direct, Wi-Fi Aware, Portal Web e libera o WakeLock para economizar bateria.</string>
+
+    <string name="portal_pin_label">PIN da sessão: %1$s</string>
+
+    <string name="device_caps_section_title">Hardware e Rádios do Dispositivo</string>
+    <string name="device_caps_section_desc">Recursos Bluetooth, Wi-Fi e sensores detectados neste aparelho.</string>
+    <string name="caps_group_system">Sistema e Modelo</string>
+    <string name="caps_group_bluetooth">Bluetooth Low Energy (BLE)</string>
+    <string name="caps_group_wifi">Wi-Fi P2P e Bandas</string>
+    <string name="caps_group_security">Sensores e Criptografia</string>
+    <string name="caps_supported">Suportado</string>
+    <string name="caps_not_supported">Não suportado</string>
+    <string name="caps_enabled">Ativo</string>
+    <string name="caps_disabled">Desligado</string>
+    <string name="caps_available">Disponível</string>
+    <string name="caps_standby">Em espera</string>
+    <string name="caps_model">Modelo / App</string>
+    <string name="caps_android">Android / API</string>
+    <string name="caps_rom_abi">ROM / ABI</string>
+    <string name="caps_ble_le">Bluetooth LE</string>
+    <string name="caps_ble_state">Estado Bluetooth</string>
+    <string name="caps_ble_coded">Coded PHY LR (S8/S2)</string>
+    <string name="caps_ble_ext_adv">Ext. Advertising (BT 5+)</string>
+    <string name="caps_ble_2m">PHY 2M Alta Vel.</string>
+    <string name="caps_ble_multi_adv">Multi-Advertising</string>
+    <string name="caps_ble_offload">Filtro / Batch HW</string>
+    <string name="caps_wifi_direct">Wi-Fi Direct (P2P)</string>
+    <string name="caps_wifi_aware">Wi-Fi Aware (NAN)</string>
+    <string name="caps_wifi_bands">Bandas Wi-Fi</string>
+    <string name="caps_wifi_rtt">Wi-Fi RTT (802.11mc)</string>
+    <string name="caps_hw_keystore">Cofre HW Keystore</string>
+    <string name="caps_sensors">GPS / Mic / Câmera</string>
+
+    <string name="error_log_section_title">Registro de Erros Offline</string>
+    <string name="error_log_section_desc">Histórico local de falhas de rádio, permissões ou travamentos. Sem chaves ou envio à internet.</string>
+    <string name="error_log_empty">Nenhum erro registrado neste dispositivo.</string>
+    <string name="error_log_count">%1$d eventos registrados</string>
+    <string name="error_log_copy">Copiar</string>
+    <string name="error_log_clear">Limpar</string>
+    <string name="error_log_copied">Registro copiado para a área de transferência</string>
+    <string name="error_log_cleared">Registro de erros limpo</string>
+
+    <string name="radar_cd_empty">Radar AetherMesh escutando em %1$s</string>
+    <string name="radar_cd_nodes">Radar tático exibindo %1$d nós próximos</string>
+
+    <string name="nodes_list_title">Nós detectados</string>
+    <string name="network_group_mesh">Operação de malha</string>
+    <string name="network_group_identity">Identidade e criptografia</string>
+    <string name="network_group_device">Dispositivo, energia e hardware</string>
+    <string name="network_group_support">Diagnóstico, atualizações e apoio</string>
+    <string name="rom_autostart_generic">Início automático do fabricante</string>
+
+    <string name="updates_section_title">Atualizações e apoio</string>
+    <string name="updates_version_label">Versão instalada: %1$s</string>
+    <string name="updates_section_desc">Verifique manualmente novas versões quando estiver conectado ou apoie o projeto.</string>
+    <string name="updates_check_button">Buscar atualização</string>
+    <string name="kofi_button_label">Pague um Ko-fi</string>
+    <string name="default_updates_url"></string>
+    <string name="default_kofi_url"></string>
+    <string name="link_edit_cd">Editar link</string>
+    <string name="link_dialog_updates_title">Link de atualizações</string>
+    <string name="link_dialog_kofi_title">Link do Ko-fi</string>
+    <string name="link_dialog_updates_desc">Insira a URL HTTPS dos seus lançamentos no GitHub para abrir no navegador.</string>
+    <string name="link_dialog_kofi_desc">Insira sua URL HTTPS do Ko-fi para abrir a página de apoio no navegador.</string>
+    <string name="link_save_and_open">Salvar e abrir</string>
+    <string name="link_invalid_https">Use uma URL válida iniciando com https://</string>
+    <string name="link_open_error">Nenhum navegador compatível encontrado neste dispositivo</string>
+
+    <string name="bluetooth_off_title">Bluetooth desligado</string>
+    <string name="bluetooth_off_body">Ligue o rádio Bluetooth para detectar nós próximos e transmitir pela malha AetherMesh.</string>
+    <string name="bluetooth_off_action">Ligar Bluetooth</string>
+    <string name="bluetooth_still_off_toast">O Bluetooth continua desligado. Toque em Ligar Bluetooth quando quiser.</string>
 </resources>

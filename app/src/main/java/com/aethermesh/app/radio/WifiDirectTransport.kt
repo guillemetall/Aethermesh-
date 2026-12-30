@@ -14,6 +14,7 @@ import android.os.Build
 import android.os.Looper
 import android.util.Log
 import androidx.core.content.ContextCompat
+import com.aethermesh.app.util.ErrorLogStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -24,9 +25,11 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.io.DataInputStream
 import java.io.DataOutputStream
+import java.io.EOFException
 import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
+import java.net.SocketTimeoutException
 
 class WifiDirectTransport(
     private val context: Context,
@@ -38,6 +41,8 @@ class WifiDirectTransport(
         private const val TAG = "WifiDirectTransport"
         private const val P2P_TCP_PORT = 8988
         private const val SOCKET_TIMEOUT_MS = 8_000
+        private const val CLIENT_SO_TIMEOUT_MS = 30_000
+        private const val MAX_CLIENTS = 16
         const val HD_IMAGE_MAGIC: Byte = 0xA9.toByte()
         private const val HD_HEADER_SIZE = 13 // magic(1) + msgId(4) + srcId(4) + dstId(4)
     }
@@ -191,8 +196,24 @@ class WifiDirectTransport(
                 serverSocket = ss
                 while (isActive && !ss.isClosed) {
                     val client = ss.accept()
-                    synchronized(clientSockets) { clientSockets.add(client) }
+                    val accepted = synchronized(clientSockets) {
+                        if (clientSockets.size >= MAX_CLIENTS) {
+                            false
+                        } else {
+                            clientSockets.add(client)
+                            true
+                        }
+                    }
+                    if (!accepted) {
+                        runCatching { client.close() }
+                        ErrorLogStore.recordWarn(TAG, "Wi-Fi Direct TCP client cap reached ($MAX_CLIENTS)")
+                        continue
+                    }
                     launch(Dispatchers.IO) { listenSocket(client) }
+                }
+            }.onFailure { err ->
+                if (!err.message.orEmpty().contains("Socket closed", ignoreCase = true)) {
+                    ErrorLogStore.recordWarn(TAG, "Wi-Fi Direct TCP server error", err)
                 }
             }
         }
@@ -200,10 +221,17 @@ class WifiDirectTransport(
 
     private fun listenSocket(socket: Socket) {
         runCatching {
+            socket.soTimeout = CLIENT_SO_TIMEOUT_MS
             val input = DataInputStream(socket.getInputStream())
             val remote = socket.inetAddress?.hostAddress ?: "wifi-p2p"
             while (!socket.isClosed) {
-                val len = input.readInt()
+                val len = try {
+                    input.readInt()
+                } catch (_: SocketTimeoutException) {
+                    continue
+                } catch (_: EOFException) {
+                    break
+                }
                 if (len <= 0 || len > 128_000) break
                 val buf = ByteArray(len)
                 input.readFully(buf)
@@ -219,6 +247,10 @@ class WifiDirectTransport(
                 } else {
                     onPacketReceived(buf, remote)
                 }
+            }
+        }.onFailure { err ->
+            if (!socket.isClosed && err !is EOFException) {
+                ErrorLogStore.recordWarn(TAG, "Wi-Fi Direct client socket read error", err)
             }
         }.also {
             synchronized(clientSockets) { clientSockets.remove(socket) }

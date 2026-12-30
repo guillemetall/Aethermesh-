@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -141,6 +142,7 @@ fun AddPrivateChannelDialog(
                         border = BorderStroke(1.dp, MeshCyan.copy(alpha = 0.6f)),
                         modifier = Modifier
                             .weight(1f)
+                            .heightIn(min = 48.dp)
                             .testTag("scan_qr_camera_button")
                     ) {
                         Icon(
@@ -162,6 +164,7 @@ fun AddPrivateChannelDialog(
                         border = BorderStroke(1.dp, MeshCyan.copy(alpha = 0.6f)),
                         modifier = Modifier
                             .weight(1f)
+                            .heightIn(min = 48.dp)
                             .testTag("scan_qr_gallery_button")
                     ) {
                         Icon(
@@ -340,6 +343,7 @@ fun MediaPickerDialog(
                                 border = BorderStroke(1.dp, if (selected) MeshCyan else MeshBorder),
                                 modifier = Modifier
                                     .weight(1f)
+                                    .heightIn(min = 48.dp)
                                     .testTag(if (isColor) "img_mode_color" else "img_mode_bw")
                             ) {
                                 Text(
@@ -370,6 +374,7 @@ fun MediaPickerDialog(
                             border = BorderStroke(1.dp, if (selected) MeshCyan else MeshBorder),
                             modifier = Modifier
                                 .weight(1f)
+                                .heightIn(min = 48.dp)
                                 .testTag("img_preset_${preset.name.lowercase()}")
                         ) {
                             Text(

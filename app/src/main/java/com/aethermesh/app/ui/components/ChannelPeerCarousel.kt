@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -19,11 +20,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.QrCode2
-import androidx.compose.material.icons.rounded.WifiCalling3
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -63,7 +62,6 @@ fun ChannelPeerCarousel(
     onAddChannelClick: () -> Unit,
     onShowChannelQr: (MeshChannel) -> Unit,
     onSelectPeer: (Int) -> Unit,
-    onWifiDirectCall: (NeighborNode) -> Unit,
     modifier: Modifier = Modifier
 ) {
     Surface(
@@ -94,7 +92,9 @@ fun ChannelPeerCarousel(
                     color = MeshSurfaceHigh,
                     shape = RoundedCornerShape(14.dp),
                     border = BorderStroke(1.dp, MeshCyan.copy(alpha = 0.45f)),
-                    modifier = Modifier.testTag("add_private_channel_button")
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("add_private_channel_button")
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 14.dp),
@@ -131,8 +131,7 @@ fun ChannelPeerCarousel(
                     PeerCard(
                         peer = peer,
                         selected = selectedPeerId == peer.nodeId,
-                        onClick = { onSelectPeer(peer.nodeId) },
-                        onWifiDirectClick = { onWifiDirectCall(peer) }
+                        onClick = { onSelectPeer(peer.nodeId) }
                     )
                 }
             }
@@ -156,7 +155,9 @@ private fun ChannelPill(
         color = bg,
         shape = RoundedCornerShape(14.dp),
         border = BorderStroke(1.dp, border),
-        modifier = Modifier.testTag("channel_pill_${channel.channelHashHex}")
+        modifier = Modifier
+            .heightIn(min = 48.dp)
+            .testTag("channel_pill_${channel.channelHashHex}")
     ) {
         Row(
             modifier = Modifier.padding(start = 12.dp, end = if (selected) 2.dp else 12.dp, top = 4.dp, bottom = 4.dp),
@@ -202,8 +203,7 @@ private fun ChannelPill(
 private fun PeerCard(
     peer: NeighborNode,
     selected: Boolean,
-    onClick: () -> Unit,
-    onWifiDirectClick: () -> Unit
+    onClick: () -> Unit
 ) {
     val score = peer.compositeScorePercent()
     val scoreColor = when {
@@ -218,87 +218,55 @@ private fun PeerCard(
         color = if (selected) MeshGreenContainer else MeshSurfaceHigh,
         shape = RoundedCornerShape(14.dp),
         border = BorderStroke(1.dp, if (selected) MeshGreen else MeshBorder),
-        modifier = Modifier.testTag("peer_card_${peer.shortId}")
+        modifier = Modifier
+            .heightIn(min = 48.dp)
+            .testTag("peer_card_${peer.shortId}")
     ) {
         Row(
-            modifier = Modifier.padding(start = 10.dp, end = 2.dp, top = 4.dp, bottom = 4.dp),
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
                 modifier = Modifier
-                    .size(34.dp)
+                    .size(28.dp)
                     .background(scoreColor.copy(alpha = 0.16f), CircleShape),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
                     text = "$score%",
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
                     color = scoreColor,
                     fontWeight = FontWeight.Bold
                 )
             }
 
-            Spacer(modifier = Modifier.width(8.dp))
+            Spacer(modifier = Modifier.width(6.dp))
 
-            Column {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = peer.alias,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MeshTextPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    if (peer.hasEcdhKey) {
-                        Spacer(modifier = Modifier.width(3.dp))
-                        Icon(
-                            imageVector = Icons.Rounded.Lock,
-                            contentDescription = "ECDH P-256",
-                            tint = MeshGreen,
-                            modifier = Modifier.size(12.dp)
-                        )
-                    }
-                    if (fast) {
-                        Spacer(modifier = Modifier.width(2.dp))
-                        Icon(
-                            imageVector = Icons.Rounded.Bolt,
-                            contentDescription = "Fast Wi-Fi Direct",
-                            tint = MeshAmber,
-                            modifier = Modifier.size(13.dp)
-                        )
-                    }
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = "${peer.rssi} dBm · ${peer.formattedDistance()}",
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                        color = MeshTextSecondary,
-                        maxLines = 1
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Icon(
-                        imageVector = Icons.Rounded.BatteryChargingFull,
-                        contentDescription = null,
-                        tint = MeshTextMuted,
-                        modifier = Modifier.size(11.dp)
-                    )
-                    Text(
-                        text = "${peer.batteryPercent}%",
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                        color = MeshTextMuted
-                    )
-                }
-            }
+            Text(
+                text = peer.alias,
+                style = MaterialTheme.typography.labelMedium,
+                color = if (selected) MeshGreen else MeshTextPrimary,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
 
-            IconButton(
-                onClick = onWifiDirectClick,
-                modifier = Modifier.testTag("wifi_call_${peer.shortId}")
-            ) {
+            if (peer.hasEcdhKey) {
+                Spacer(modifier = Modifier.width(4.dp))
                 Icon(
-                    imageVector = Icons.Rounded.WifiCalling3,
-                    contentDescription = stringResource(R.string.voice_call_cd),
-                    tint = if (fast) MeshGreen else MeshTextSecondary,
-                    modifier = Modifier.size(18.dp)
+                    imageVector = Icons.Rounded.Lock,
+                    contentDescription = "ECDH P-256",
+                    tint = MeshGreen,
+                    modifier = Modifier.size(12.dp)
+                )
+            }
+            if (fast) {
+                Spacer(modifier = Modifier.width(3.dp))
+                Icon(
+                    imageVector = Icons.Rounded.Bolt,
+                    contentDescription = "Wi-Fi Direct",
+                    tint = MeshAmber,
+                    modifier = Modifier.size(13.dp)
                 )
             }
         }

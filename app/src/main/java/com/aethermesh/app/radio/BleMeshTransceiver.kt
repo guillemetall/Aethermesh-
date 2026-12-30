@@ -25,6 +25,7 @@ import android.os.Build
 import android.util.Log
 import androidx.core.content.ContextCompat
 import com.aethermesh.app.model.BlePhyMode
+import com.aethermesh.app.util.ErrorLogStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -51,6 +52,8 @@ class BleChunkAssembler(
     companion object {
         const val FRAG_MAGIC: Byte = 0xA7.toByte()
         const val FRAG_HEADER_SIZE = 5
+        const val MAX_CHUNKS = 64
+        const val MAX_ACTIVE_REASSEMBLIES = 64
     }
 
     private data class ReassemblyBuffer(
@@ -86,7 +89,7 @@ class BleChunkAssembler(
         val tag = buf.short.toInt() and 0xFFFF
         val idx = buf.get().toInt() and 0xFF
         val total = buf.get().toInt() and 0xFF
-        if (total <= 0 || idx >= total) return null
+        if (total <= 0 || total > MAX_CHUNKS || idx >= total) return null
 
         val payload = ByteArray(data.size - FRAG_HEADER_SIZE)
         System.arraycopy(data, FRAG_HEADER_SIZE, payload, 0, payload.size)
@@ -95,7 +98,13 @@ class BleChunkAssembler(
 
         val key = (tag.toLong() shl 8) or total.toLong()
         reassemblyMap.entries.removeIf { nowMs - it.value.createdAtMs > reassemblyTimeoutMs }
-        val reassembly = reassemblyMap.getOrPut(key) { ReassemblyBuffer(total, nowMs) }
+        val reassembly = reassemblyMap[key] ?: run {
+            if (reassemblyMap.size >= MAX_ACTIVE_REASSEMBLIES) {
+                reassemblyMap.entries.minByOrNull { it.value.createdAtMs }?.key?.let { reassemblyMap.remove(it) }
+            }
+            val created = ReassemblyBuffer(total, nowMs)
+            reassemblyMap.putIfAbsent(key, created) ?: created
+        }
         reassembly.parts[idx] = payload
         if (reassembly.parts.size == reassembly.totalParts) {
             reassemblyMap.remove(key)
@@ -158,6 +167,9 @@ class BleMeshTransceiver(
     private val _lowPowerMode = MutableStateFlow(false)
     val lowPowerMode: StateFlow<Boolean> = _lowPowerMode.asStateFlow()
 
+    private val _bluetoothEnabled = MutableStateFlow(bluetoothAdapter?.isEnabled == true)
+    val bluetoothEnabled: StateFlow<Boolean> = _bluetoothEnabled.asStateFlow()
+
     @Volatile
     private var neighborCount: Int = 0
 
@@ -179,8 +191,12 @@ class BleMeshTransceiver(
             if (intent?.action != BluetoothAdapter.ACTION_STATE_CHANGED) return
             val state = intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR)
             when (state) {
-                BluetoothAdapter.STATE_ON -> start(lastInitialPayload)
+                BluetoothAdapter.STATE_ON -> {
+                    _bluetoothEnabled.value = true
+                    start(lastInitialPayload)
+                }
                 BluetoothAdapter.STATE_TURNING_OFF, BluetoothAdapter.STATE_OFF -> {
+                    _bluetoothEnabled.value = false
                     activeAdvertisingSet = null
                     isLegacyAdvertising = false
                     isScanning = false
@@ -222,6 +238,7 @@ class BleMeshTransceiver(
         override fun onStartFailure(errorCode: Int) {
             isLegacyAdvertising = false
             _statusText.value = "BLE ADV err $errorCode"
+            ErrorLogStore.recordWarn(TAG, "Legacy BLE advertise failed: code=$errorCode")
         }
     }
 
@@ -231,6 +248,7 @@ class BleMeshTransceiver(
         override fun onScanFailed(errorCode: Int) {
             isScanning = false
             _statusText.value = "BLE Scan err $errorCode"
+            ErrorLogStore.recordWarn(TAG, "BLE scan failed: code=$errorCode")
         }
     }
 
@@ -251,12 +269,21 @@ class BleMeshTransceiver(
         if (receiverRegistered) return
         runCatching {
             val filter = IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                context.registerReceiver(bluetoothStateReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
-            } else {
-                context.registerReceiver(bluetoothStateReceiver, filter)
-            }
+            ContextCompat.registerReceiver(
+                context,
+                bluetoothStateReceiver,
+                filter,
+                ContextCompat.RECEIVER_EXPORTED
+            )
             receiverRegistered = true
+        }
+    }
+
+    fun refreshBluetoothState() {
+        val enabled = (bluetoothAdapter?.isEnabled == true)
+        _bluetoothEnabled.value = enabled
+        if (enabled && !_isActive.value && hasBlePermissions()) {
+            start(lastInitialPayload)
         }
     }
 
@@ -267,11 +294,13 @@ class BleMeshTransceiver(
         ensureBluetoothReceiverRegistered()
 
         val adapter = bluetoothAdapter ?: run {
+            _bluetoothEnabled.value = false
             _isActive.value = false
             _phyMode.value = BlePhyMode.INACTIVE
             _statusText.value = "Sin adaptador BLE"
             return
         }
+        _bluetoothEnabled.value = adapter.isEnabled
         if (!hasBlePermissions()) {
             _isActive.value = false
             _phyMode.value = BlePhyMode.INACTIVE
@@ -343,6 +372,7 @@ class BleMeshTransceiver(
             adv.startAdvertisingSet(params, advData, null, null, null, advertisingSetCallback)
         }.onFailure { err ->
             Log.w(TAG, "startAdvertisingSet fallback: ${err.message}")
+            ErrorLogStore.recordWarn(TAG, "BLE Extended adv fallback", err)
             if (useCodedS8 && allowLegacyFallback) startAdvertisingInternal(false, true, initialData)
             else startLegacyAdvertising(initialData)
         }

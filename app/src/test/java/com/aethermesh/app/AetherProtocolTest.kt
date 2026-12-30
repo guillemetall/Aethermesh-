@@ -350,5 +350,102 @@ class AetherProtocolTest {
             scope.cancel()
         }
     }
+
+    @Test
+    fun bleChunkAssembler_enforcesMaxChunksAndBoundedReassemblyMap() {
+        val assembler = com.aethermesh.app.radio.BleChunkAssembler()
+        // Reject forged chunk claiming > MAX_CHUNKS (65 > 64)
+        val oversizedHeader = byteArrayOf(
+            com.aethermesh.app.radio.BleChunkAssembler.FRAG_MAGIC,
+            0x00, 0x01,
+            0x00, 65.toByte(),
+            0x41, 0x42
+        )
+        assertNull(assembler.onChunkReceived(oversizedHeader, nowMs = 1_000L))
+
+        // Flood > 64 distinct incomplete tags -> oldest evicts, latest tag still reassembles
+        for (tag in 1..80) {
+            val pkt = byteArrayOf(
+                com.aethermesh.app.radio.BleChunkAssembler.FRAG_MAGIC,
+                (tag shr 8).toByte(),
+                (tag and 0xFF).toByte(),
+                0x00,
+                0x02,
+                0x11, 0x22
+            )
+            assertNull(assembler.onChunkReceived(pkt, nowMs = 2_000L + tag))
+        }
+        val completeSecondPart = byteArrayOf(
+            com.aethermesh.app.radio.BleChunkAssembler.FRAG_MAGIC,
+            0x00, 80.toByte(),
+            0x01,
+            0x02,
+            0x33, 0x44
+        )
+        val assembled = assembler.onChunkReceived(completeSecondPart, nowMs = 2_100L)
+        assertArrayEquals(byteArrayOf(0x11, 0x22, 0x33, 0x44), assembled)
+    }
+
+    @Test
+    fun localWebPortal_enforcesSessionTokenAuthAndRotation() {
+        val scope = CoroutineScope(SupervisorJob())
+        try {
+            val router = AetherMeshRouter(crypto = AetherCrypto(), scope = scope)
+            val portal = com.aethermesh.app.portal.LocalWebPortal(router)
+            val initial = portal.sessionToken
+            assertEquals(8, initial.length)
+            assertTrue(portal.isAuthorizedToken(initial))
+            assertTrue(portal.isAuthorizedToken(" ${initial.lowercase()} "))
+            assertFalse(portal.isAuthorizedToken(null))
+            assertFalse(portal.isAuthorizedToken(""))
+            assertFalse(portal.isAuthorizedToken("WRONGPIN"))
+
+            val rotated = portal.rotateSessionToken()
+            assertEquals(8, rotated.length)
+            assertTrue(portal.isAuthorizedToken(rotated))
+            if (rotated != initial) {
+                assertFalse(portal.isAuthorizedToken(initial))
+            }
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun router_sanitizesRemoteAliasesAgainstControlCharsAndLength() {
+        val clean = AetherMeshRouter.sanitizeRemoteAlias("  Norte\n\r\tAlpha_VeryLongSuffixBeyond24  ", 0x1234ABCD)
+        assertFalse(clean.contains("\n"))
+        assertFalse(clean.contains("\r"))
+        assertFalse(clean.contains("\t"))
+        assertEquals(24, clean.length)
+        assertTrue(clean.startsWith("Norte Alpha_"))
+
+        val fallback = AetherMeshRouter.sanitizeRemoteAlias("\n\t  \r", 0x1234ABCD)
+        assertEquals("Peer-1234", fallback)
+    }
+
+    @Test
+    fun errorLogStore_redactsSecretsAndStripsControlCharacters() {
+        val raw = "Failed auth\npassphrase=SuperSecret123 token:ABCD9876 key=HexKey\tbearer=tok1"
+        val sanitized = com.aethermesh.app.util.ErrorLogStore.sanitize(raw, 260)
+        assertFalse(sanitized.contains("SuperSecret123"))
+        assertFalse(sanitized.contains("ABCD9876"))
+        assertFalse(sanitized.contains("HexKey"))
+        assertFalse(sanitized.contains("tok1"))
+        assertFalse(sanitized.contains("\n"))
+        assertFalse(sanitized.contains("\t"))
+        assertTrue(sanitized.contains("[REDACTED]"))
+    }
+
+    @Test
+    fun powerAndRomHelper_validatesStrictHttpsExternalLinks() {
+        assertTrue(com.aethermesh.app.util.PowerAndRomHelper.isValidHttpsUrl("https://ko-fi.com/aethermesh"))
+        assertTrue(com.aethermesh.app.util.PowerAndRomHelper.isValidHttpsUrl("https://github.com/org/AetherMesh/releases/latest"))
+        assertFalse(com.aethermesh.app.util.PowerAndRomHelper.isValidHttpsUrl("http://ko-fi.com/aethermesh"))
+        assertFalse(com.aethermesh.app.util.PowerAndRomHelper.isValidHttpsUrl("javascript:alert(1)"))
+        assertFalse(com.aethermesh.app.util.PowerAndRomHelper.isValidHttpsUrl("intent://scan/#Intent;end"))
+        assertFalse(com.aethermesh.app.util.PowerAndRomHelper.isValidHttpsUrl("https://localhost"))
+        assertFalse(com.aethermesh.app.util.PowerAndRomHelper.isValidHttpsUrl(""))
+    }
 }
 

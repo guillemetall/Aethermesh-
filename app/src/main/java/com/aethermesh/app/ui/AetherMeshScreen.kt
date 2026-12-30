@@ -20,17 +20,20 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Chat
+import androidx.compose.material.icons.rounded.BluetoothDisabled
 import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Radar
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Warning
+import androidx.compose.material.icons.rounded.WifiCalling3
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -90,6 +93,7 @@ fun AetherMeshScreen(
     onScanQrFromGallery: () -> Unit,
     onScanQrFromCamera: () -> Unit = {},
     onRequestBackgroundLocation: () -> Unit = {},
+    onRequestEnableBluetooth: () -> Unit = {},
     onStopMeshService: () -> Unit = {}
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -132,8 +136,7 @@ fun AetherMeshScreen(
                     radioState = state.radioState,
                     nodeAlias = state.nodeAlias,
                     nodeIdHex = state.nodeIdHex,
-                    onSosClick = { viewModel.setSosDialogOpen(true) },
-                    onToolsClick = { viewModel.selectTab(AetherTab.NETWORK) }
+                    onSosClick = { viewModel.setSosDialogOpen(true) }
                 )
                 HorizontalDivider(color = MeshBorder, thickness = 1.dp)
                 if (state.selectedTab == AetherTab.CHAT) {
@@ -145,8 +148,7 @@ fun AetherMeshScreen(
                         onSelectChannel = { viewModel.selectChannel(it) },
                         onAddChannelClick = { viewModel.setAddChannelDialogOpen(true) },
                         onShowChannelQr = { viewModel.showChannelQr(it) },
-                        onSelectPeer = { viewModel.selectPeer(it) },
-                        onWifiDirectCall = { viewModel.connectWifiDirect(it.alias) }
+                        onSelectPeer = { viewModel.selectPeer(it) }
                     )
                     HorizontalDivider(color = MeshBorder, thickness = 1.dp)
                 }
@@ -185,6 +187,8 @@ fun AetherMeshScreen(
                     missingCount = state.missingPermissionsCount,
                     onGrantClick = onRequestPermissions
                 )
+            } else if (!state.radioState.bluetoothRadioEnabled && state.deviceCapabilities.bleSupported) {
+                BluetoothOffBanner(onEnableClick = onRequestEnableBluetooth)
             }
 
             when (state.selectedTab) {
@@ -197,11 +201,14 @@ fun AetherMeshScreen(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 14.dp, vertical = 6.dp),
+                                    .padding(start = 14.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.weight(1f)
+                                ) {
                                     Icon(
                                         imageVector = Icons.Rounded.Lock,
                                         contentDescription = "ECDH",
@@ -215,8 +222,21 @@ fun AetherMeshScreen(
                                         color = MeshGreen
                                     )
                                 }
-                                TextButton(onClick = { viewModel.selectPeer(null) }) {
-                                    Text(stringResource(R.string.back_to_channel), color = MeshCyan)
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    IconButton(
+                                        onClick = { viewModel.connectWifiDirect(peer.alias) },
+                                        modifier = Modifier.testTag("dm_wifi_call_${peer.shortId}")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.WifiCalling3,
+                                            contentDescription = stringResource(R.string.voice_call_cd),
+                                            tint = if (peer.canUseFastTransport()) MeshGreen else MeshCyan,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                    TextButton(onClick = { viewModel.selectPeer(null) }) {
+                                        Text(stringResource(R.string.back_to_channel), color = MeshCyan)
+                                    }
                                 }
                             }
                         }
@@ -275,16 +295,26 @@ fun AetherMeshScreen(
 
                 AetherTab.NETWORK -> {
                     val urlCopiedMsg = stringResource(R.string.url_copied)
+                    val logCopiedMsg = stringResource(R.string.error_log_copied)
+                    val logClearedMsg = stringResource(R.string.error_log_cleared)
                     NetworkTabView(
                         radioState = state.radioState,
                         telemetryState = viewModel.telemetryState,
                         activeChannel = state.activeChannel,
+                        deviceCapabilities = state.deviceCapabilities,
+                        errorLogsState = viewModel.errorLogs,
                         onSelectRelayMode = { viewModel.setRelayMode(it) },
                         onToggleWebPortal = { viewModel.toggleWebPortal(it) },
                         onUpdateAlias = { viewModel.updateAlias(it) },
                         onUpdateActiveKey = { viewModel.updateActiveChannelPassphrase(it) },
                         onRotateIdentity = { viewModel.rotateIdentityNow() },
                         onUrlCopied = { viewModel.showToast(urlCopiedMsg) },
+                        onErrorLogsCopied = { viewModel.showToast(logCopiedMsg) },
+                        onClearErrorLogs = {
+                            viewModel.clearErrorLogs()
+                            viewModel.showToast(logClearedMsg)
+                        },
+                        onShowMessage = { viewModel.showToast(it) },
                         onRequestBackgroundLocation = onRequestBackgroundLocation,
                         onStopMeshService = onStopMeshService,
                         modifier = Modifier.weight(1f)
@@ -467,6 +497,53 @@ private fun PermissionBanner(
                 modifier = Modifier.testTag("grant_permissions_button")
             ) {
                 Text(stringResource(R.string.permissions_grant), fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+}
+
+@Composable
+private fun BluetoothOffBanner(
+    onEnableClick: () -> Unit
+) {
+    Surface(
+        color = MeshAmberContainer,
+        border = BorderStroke(1.dp, MeshAmber.copy(alpha = 0.5f)),
+        shape = RoundedCornerShape(14.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 8.dp)
+            .testTag("bluetooth_off_banner")
+    ) {
+        Column(modifier = Modifier.padding(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = Icons.Rounded.BluetoothDisabled,
+                    contentDescription = null,
+                    tint = MeshAmber,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = stringResource(R.string.bluetooth_off_title),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MeshAmber,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = stringResource(R.string.bluetooth_off_body),
+                style = MaterialTheme.typography.bodySmall,
+                color = MeshTextPrimary
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Button(
+                onClick = onEnableClick,
+                colors = ButtonDefaults.buttonColors(containerColor = MeshAmber, contentColor = MeshVoid),
+                modifier = Modifier.testTag("enable_bluetooth_button")
+            ) {
+                Text(stringResource(R.string.bluetooth_off_action), fontWeight = FontWeight.Bold)
             }
         }
     }

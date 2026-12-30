@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -20,13 +21,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bluetooth
 import androidx.compose.material.icons.rounded.Language
-import androidx.compose.material.icons.rounded.People
-import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material.icons.rounded.WifiTethering
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -65,7 +63,6 @@ fun AetherTopBar(
     nodeAlias: String,
     nodeIdHex: String,
     onSosClick: () -> Unit,
-    onToolsClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Surface(
@@ -118,7 +115,9 @@ fun AetherTopBar(
                     color = MeshRedContainer,
                     shape = RoundedCornerShape(14.dp),
                     border = BorderStroke(1.2.dp, MeshRed),
-                    modifier = Modifier.testTag("sos_button")
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("sos_button")
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
@@ -136,27 +135,6 @@ fun AetherTopBar(
                             style = MaterialTheme.typography.labelMedium,
                             color = MeshRed,
                             fontWeight = FontWeight.Bold
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.width(4.dp))
-
-                IconButton(
-                    onClick = onToolsClick,
-                    modifier = Modifier.testTag("tools_button")
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(38.dp)
-                            .background(MeshSurfaceHigh, CircleShape),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Tune,
-                            contentDescription = stringResource(R.string.open_tools_cd),
-                            tint = MeshCyan,
-                            modifier = Modifier.size(20.dp)
                         )
                     }
                 }
@@ -206,19 +184,14 @@ fun AetherTopBar(
                     )
                 }
 
-                StatusPill(
-                    icon = Icons.Rounded.Language,
-                    label = stringResource(R.string.pill_web_portal),
-                    accent = MeshGreen,
-                    active = radioState.webPortalActive
-                )
-
-                StatusPill(
-                    icon = Icons.Rounded.People,
-                    label = stringResource(R.string.peers_count_format, radioState.peerCount),
-                    accent = MeshCyan,
-                    active = radioState.peerCount > 0
-                )
+                if (radioState.webPortalActive) {
+                    StatusPill(
+                        icon = Icons.Rounded.Language,
+                        label = stringResource(R.string.pill_web_portal),
+                        accent = MeshGreen,
+                        active = true
+                    )
+                }
             }
         }
     }
