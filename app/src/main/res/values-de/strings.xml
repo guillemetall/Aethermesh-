@@ -1,25 +1,122 @@
 <resources>
     <string name="app_name">AetherMesh</string>
+    <string name="notif_channel_mesh">AetherMesh Radio</string>
+    <string name="notif_channel_mesh_desc">Hält BLE Coded S8, Multi-Hop-Relay, Wi-Fi Direct, Wi-Fi Aware und lokales Webportal aktiv.</string>
     <string name="notif_title">AetherMesh aktiv</string>
+    <string name="notif_subtitle">Peers: %1$d · Kanäle: %2$d · %3$s · Bridge: %4$s · Akku: %5$d%%</string>
     <string name="notif_sos_title">SOS-ALARM EMPFANGEN</string>
+
     <string name="public_channel_name">Öffentlich</string>
     <string name="add_private_channel">+ Privater Kanal</string>
+    <string name="sos_button">SOS</string>
+    <string name="sos_confirm_title">SOS-Alarm senden</string>
+    <string name="sos_confirm_body">Ein Priorität-0-Notfallbeacon mit Ihren aktuellen GPS-Koordinaten wird über das gesamte AetherMesh gesendet.</string>
+    <string name="sos_send_action">SOS jetzt senden</string>
     <string name="cancel">Abbrechen</string>
     <string name="close">Schließen</string>
     <string name="apply">Übernehmen</string>
     <string name="delete">Löschen</string>
+
+    <string name="pill_ble_s8">BLE Coded LR</string>
+    <string name="pill_ble_1m">BLE 1M</string>
+    <string name="pill_ble_off">BLE AUS</string>
+    <string name="pill_wifi_direct">Wi-Fi Direct</string>
     <string name="pill_wifi_aware">Wi-Fi Aware</string>
+    <string name="pill_web_portal">Webportal</string>
+    <string name="peers_count_format">%1$d Peers</string>
+
     <string name="tab_chat">Chat</string>
     <string name="tab_nodes">Knoten</string>
     <string name="tab_channels">Kanäle</string>
     <string name="tab_network">Netzwerk</string>
+
+    <string name="composer_placeholder">Verschlüsselte Kanalnachricht…</string>
+    <string name="composer_placeholder_dm">1-zu-1 Chat + Sprache/Bild…</string>
+    <string name="ptt_hold_label">Sprache halten (4.5s)</string>
+    <string name="ptt_recording_label">AMR 8kHz · %1$ss / 4.5s</string>
+    <string name="send_gps_cd">Offline-GPS-Pin anhängen</string>
+    <string name="send_image_cd">Komprimiertes Mikrobild senden</string>
+    <string name="send_message_cd">Nachricht senden</string>
+    <string name="open_tools_cd">Netzwerktools und Telemetrie öffnen</string>
+    <string name="voice_call_cd">Wi-Fi Direct-Link starten</string>
+    <string name="share_qr_cd">Kanal-QR-Code anzeigen</string>
+
+    <string name="empty_mesh_body">AetherMesh arbeitet offline über BLE Coded PHY S8. Senden Sie Text/GPS in Kanälen oder wählen Sie einen Peer für 8kHz-AMR-Sprachnotizen und WEBP-Mikrobilder.</string>
+    <string name="empty_dm_title">Privater 1-zu-1-Chat · ECDH P-256</string>
+    <string name="empty_dm_body">Ende-zu-Ende-verschlüsselt mit %1$s. Text, Offline-GPS, 8kHz-AMR-Sprache oder WEBP-Mikrobilder (≤ 2.4 KB).</string>
+
+    <string name="media_picker_title">WEBP-Bild senden</string>
+    <string name="media_picker_subtitle">Farbe, Auflösung und Maximalgröße für BLE Coded S8 anpassen (Limit: 4.6 KB / 31 Frags).</string>
+    <string name="media_mode_bw">S/W</string>
+    <string name="media_mode_color">Farbe</string>
+    <string name="media_bitrate_cap_label">%1$s · Auto max. %2$.1f KB · Sprache %3$d B/s</string>
+    <string name="media_budget_label">Max. Größe: %1$.1f KB (~%2$d Frags · ~%3$.1f s BLE)</string>
+    <string name="media_take_photo">Foto aufnehmen</string>
+    <string name="media_pick_gallery">Aus Galerie wählen</string>
+    <string name="media_unicast_hint">Wählen Sie einen Peer für 1-zu-1 Sprache/Bild, ohne das Spektrum zu überlasten.</string>
+
+    <string name="channel_dialog_title">Neuer / Privatem Kanal beitreten</string>
+    <string name="channel_name_label">Kanalname</string>
+    <string name="channel_pass_label">Kanal-Passwort</string>
+    <string name="channel_pass_helper">Leitet 2-Byte-ChannelHash und AES-128-GCM-Schlüssel via SHA-256 ab.</string>
+    <string name="channel_create_join">Speichern &amp; aktivieren</string>
+    <string name="channel_scan_qr">QR-Galerie</string>
+    <string name="channel_scan_qr_cam">QR-Foto</string>
+    <string name="channel_qr_title">Kanal-QR-Code</string>
+    <string name="channel_qr_hint">Teilen Sie diesen QR-Code, um andere Knoten ohne Passworteingabe zu verbinden.</string>
+    <string name="channels_section_title">Simultane Aktive Kanäle</string>
+
+    <string name="tools_title">AetherMesh-Tools</string>
+    <string name="tools_subtitle">Taktische Engine · Bridge &amp; Telemetrie</string>
+
     <string name="relay_section_title">Repeater / Blinder Bridge-Modus</string>
-    <string name="relay_section_desc">Leitet verschlüsselte Pakete weiter, ohne sie zu lesen. SOS immer aktiv.</string>
+    <string name="relay_section_desc">Leitet verschlüsselte Pakete weiter, ohne sie zu lesen. SOS wird immer weitergeleitet.</string>
     <string name="relay_low_battery_notice">Energiesparen (Akku ≤ 20%): blinder Relay pausiert, nur SOS &amp; eigener Traffic.</string>
     <string name="relay_mode_auto">Auto</string>
     <string name="relay_mode_always">Immer an</string>
     <string name="relay_mode_sos">Nur SOS</string>
+    <string name="bridge_section_title">Bridge / Repeater-Modus</string>
+    <string name="bridge_section_desc">Leitet fremde verschlüsselte Kanalpakete weiter, um die Reichweite zu erhöhen.</string>
     <string name="bridge_relayed_label">Weitergeleitete Pakete: %1$d</string>
+
+    <string name="portal_section_title">Lokales Webportal (Hotspot)</string>
+    <string name="portal_section_desc">Ermöglicht iPhones oder PCs im Hotspot das Chatten im öffentlichen Kanal ohne App-Installation.</string>
+    <string name="portal_url_label">Zugriffs-URL</string>
+    <string name="copy_url">URL kopieren</string>
+    <string name="url_copied">URL in die Zwischenablage kopiert</string>
+
+    <string name="telemetry_section_title">AetherMesh-Telemetrie</string>
+    <string name="telemetry_dedup">Deduplizierte Pakete</string>
+    <string name="telemetry_suppressed">Unterdrückte Relays</string>
+    <string name="telemetry_forwarded">Weitergeleitete Pakete</string>
+    <string name="telemetry_routes">Gecachte Direktrouten</string>
+    <string name="telemetry_nacks">Selektive ACK/NACK</string>
+    <string name="telemetry_retx">Erneut gesendete Frags</string>
+    <string name="telemetry_queues">P1 (Hoch) / P2 (Mittel) Queues</string>
+    <string name="telemetry_tokens">Verfügbare Token-Bucket</string>
+    <string name="telemetry_rotation">Nächste ID-Rotation</string>
+    <string name="telemetry_battery">Knoten-Akku</string>
+    <string name="telemetry_phy">BLE-PHY-Modus</string>
+    <string name="telemetry_ble_power">BLE-Leistung</string>
+    <string name="telemetry_rotate_now">ID jetzt rotieren</string>
+
+    <string name="security_section_title">Identität &amp; AES-128-Schlüssel</string>
+    <string name="security_alias_label">Sichtbarer Knoten-Alias</string>
+    <string name="security_aes_label">Aktives Kanal-Passwort</string>
+    <string name="security_aes_helper">Mind. 6 Zeichen. Per SHA-256 auf 128 Bit abgeleitet.</string>
+
+    <string name="gps_card_title">Offline-GPS-Pin</string>
+    <string name="gps_open_map">Koordinaten öffnen</string>
+    <string name="voice_clip_title">8 kHz AMR-Sprachnotiz</string>
+    <string name="voice_playing">Wiedergabe…</string>
+    <string name="voice_play">Abspielen</string>
+    <string name="voice_stop">Stoppen</string>
+    <string name="micro_image_title">WEBP-Mikrobild</string>
+
+    <string name="permissions_title">Funkberechtigungen erforderlich</string>
+    <string name="permissions_body">Erteilen Sie Systemberechtigungen für BLE Coded S8, Wi-Fi Direct, Wi-Fi Aware, Offline-GPS, Sprache und Kamera.</string>
+    <string name="permissions_grant">Rechte erteilen</string>
+
     <string name="power_section_title">Energie &amp; Hintergrund</string>
     <string name="power_section_desc">Verhindert, dass Android oder OEM-ROMs das Mesh im Hintergrund beenden.</string>
     <string name="battery_unrestricted_label">Akku ohne Einschränkung</string>
@@ -30,7 +127,38 @@
     <string name="bg_location_ok">Erlaubt</string>
     <string name="rom_autostart_label">Autostart (%1$s)</string>
     <string name="rom_open_settings">Einstellungen öffnen</string>
+
     <string name="language_section_title">Sprache / Language</string>
-    <string name="language_system_hint">Unterstützt Español, English, Português, Français, Deutsch und Italiano.</string>
-    <string name="language_open_settings">App-Sprache</string>
+    <string name="language_system_hint">Verwendet standardmäßig die Android-Systemsprache. Jederzeit änderbar.</string>
+    <string name="language_open_settings">Sprache wählen</string>
+    <string name="language_system_default">Systemstandard</string>
+
+    <string name="nodes_nearby_count">Nahe Knoten (%1$d)</string>
+    <string name="nodes_composite_badge">Composite Score · Angel</string>
+    <string name="nodes_scanning_title">Suche nach AetherMesh-Knoten</string>
+    <string name="nodes_scanning_desc">Bluetooth eingeschaltet lassen. Nur AetherMesh-fähige Geräte in BLE-Coded- oder Wi-Fi-Direct-Reichweite erscheinen hier.</string>
+    <string name="nodes_radar_legend" formatted="false">Geschätzte RSSI-Reichweite · Grün ≥ 70% · Cyan ≥ 45% · Gelb &lt; 45%</string>
+    <string name="metric_distance">Distanz</string>
+    <string name="metric_hops">Hops</string>
+    <string name="chat_direct_action">1-zu-1 Chat</string>
+    <string name="back_to_channel">Zurück zum Kanal</string>
+    <string name="channels_section_desc">Alle Kanäle nutzen AES-128-GCM mit 2-Byte-ChannelHash im Header für blindes Relay ohne Schlüsseloffenlegung.</string>
+    <string name="channels_new_btn">Neuer Kanal</string>
+    <string name="channels_scan_qr_btn">QR scannen</string>
+    <string name="status_standby">Bereit</string>
+
+    <string name="compass_no_fix">Warte auf lokales GPS-Signal</string>
+    <string name="compass_bearing_format">Peilung: %1$d° · Kurs: %2$d°</string>
+    <string name="compass_heading_only">Aktueller Kurs: %1$d°</string>
+    <string name="pro_security_title">Pro-Schutz &amp; BLE-Energie</string>
+    <string name="pro_vault_active">Keystore AES-256</string>
+    <string name="pro_vault_fallback">Software-Fallback</string>
+    <string name="pro_aad_active">GCM AAD Aktiv</string>
+    <string name="pro_ble_eco">BLE Eco (Balanced)</string>
+    <string name="pro_ble_perf">BLE Hochleist.</string>
+    <string name="pro_backup_off">Kein Cloud-Backup</string>
+
+    <string name="stop_mesh_action">Stoppen</string>
+    <string name="stop_mesh_section_title">AetherMesh beenden</string>
+    <string name="stop_mesh_section_desc">Stoppt BLE, Wi-Fi Direct, Wi-Fi Aware, Webportal und gibt das WakeLock zum Akkusparen frei.</string>
 </resources>

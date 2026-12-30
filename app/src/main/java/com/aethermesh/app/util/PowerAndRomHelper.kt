@@ -1,17 +1,20 @@
 package com.aethermesh.app.util
 
 import android.Manifest
+import android.app.Activity
 import android.app.LocaleManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.net.Uri
 import android.os.Build
 import android.os.LocaleList
 import android.os.PowerManager
 import android.provider.Settings
 import androidx.core.content.ContextCompat
+import java.util.Locale
 
 /**
  * Helper for battery optimization exemptions, background location checks,
@@ -109,17 +112,82 @@ object PowerAndRomHelper {
         openAppDetailsSettings(context)
     }
 
-    fun openLanguageSettings(context: Context, languageTag: String? = null) {
+    private const val PREFS_LANGUAGE = "aethermesh_locale_prefs"
+    private const val KEY_LANGUAGE_TAG = "app_language_tag"
+
+    data class AppLanguageOption(val tag: String, val nativeLabel: String)
+
+    val supportedLanguages = listOf(
+        AppLanguageOption("", ""), // System default (label loaded from R.string.language_system_default)
+        AppLanguageOption("es", "Español"),
+        AppLanguageOption("en", "English"),
+        AppLanguageOption("pt", "Português"),
+        AppLanguageOption("fr", "Français"),
+        AppLanguageOption("de", "Deutsch"),
+        AppLanguageOption("it", "Italiano")
+    )
+
+    fun getSelectedLanguageTag(context: Context): String {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            if (!languageTag.isNullOrBlank()) {
-                val lm = context.getSystemService(LocaleManager::class.java)
-                if (lm != null) {
-                    runCatching {
-                        lm.applicationLocales = LocaleList.forLanguageTags(languageTag)
-                        return
+            val lm = context.getSystemService(LocaleManager::class.java)
+            val appLocales = lm?.applicationLocales
+            if (appLocales != null) {
+                return if (appLocales.isEmpty) "" else (appLocales.get(0)?.language ?: "")
+            }
+        }
+        return context.getSharedPreferences(PREFS_LANGUAGE, Context.MODE_PRIVATE)
+            .getString(KEY_LANGUAGE_TAG, "") ?: ""
+    }
+
+    fun setAppLanguage(context: Context, languageTag: String) {
+        val cleanTag = languageTag.trim().lowercase()
+        context.getSharedPreferences(PREFS_LANGUAGE, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_LANGUAGE_TAG, cleanTag)
+            .apply()
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val lm = context.getSystemService(LocaleManager::class.java)
+            if (lm != null) {
+                runCatching {
+                    lm.applicationLocales = if (cleanTag.isEmpty()) {
+                        LocaleList.getEmptyLocaleList()
+                    } else {
+                        LocaleList.forLanguageTags(cleanTag)
                     }
+                    return
                 }
             }
+        }
+
+        val targetLocale = if (cleanTag.isEmpty()) {
+            android.content.res.Resources.getSystem().configuration.locales.get(0) ?: Locale.getDefault()
+        } else {
+            Locale.forLanguageTag(cleanTag)
+        }
+        Locale.setDefault(targetLocale)
+        (context as? Activity)?.recreate()
+    }
+
+    fun wrapLocaleContext(base: Context): Context {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) return base
+        val savedTag = base.getSharedPreferences(PREFS_LANGUAGE, Context.MODE_PRIVATE)
+            .getString(KEY_LANGUAGE_TAG, "") ?: ""
+        if (savedTag.isBlank()) return base
+        val locale = Locale.forLanguageTag(savedTag)
+        Locale.setDefault(locale)
+        val config = Configuration(base.resources.configuration)
+        config.setLocale(locale)
+        config.setLocales(LocaleList(locale))
+        return base.createConfigurationContext(config)
+    }
+
+    fun openLanguageSettings(context: Context, languageTag: String? = null) {
+        if (languageTag != null) {
+            setAppLanguage(context, languageTag)
+            return
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             val perApp = Intent(Settings.ACTION_APP_LOCALE_SETTINGS).apply {
                 data = Uri.parse("package:${context.packageName}")
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

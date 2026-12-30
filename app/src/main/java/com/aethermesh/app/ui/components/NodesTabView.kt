@@ -48,11 +48,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aethermesh.app.model.NeighborNode
+import com.example.R
 import com.example.ui.theme.MeshAmber
 import com.example.ui.theme.MeshBorder
 import com.example.ui.theme.MeshCyan
@@ -90,13 +92,13 @@ fun NodesTabView(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Nodos cercanos (${peers.size})",
+                    text = stringResource(R.string.nodes_nearby_count, peers.size),
                     style = MaterialTheme.typography.titleMedium,
                     color = MeshTextPrimary,
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = "Composite Score · Angel",
+                    text = stringResource(R.string.nodes_composite_badge),
                     style = MaterialTheme.typography.labelSmall,
                     color = MeshCyan
                 )
@@ -123,13 +125,13 @@ fun NodesTabView(
                         )
                         Spacer(modifier = Modifier.height(8.dp))
                         Text(
-                            text = "Buscando nodos AetherMesh",
+                            text = stringResource(R.string.nodes_scanning_title),
                             style = MaterialTheme.typography.titleSmall,
                             color = MeshTextPrimary
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "Mantén el Bluetooth encendido. Los dispositivos dentro del alcance BLE Coded S8 o Wi-Fi Direct aparecerán automáticamente.",
+                            text = stringResource(R.string.nodes_scanning_desc),
                             style = MaterialTheme.typography.bodySmall,
                             color = MeshTextSecondary,
                             textAlign = TextAlign.Center
@@ -210,7 +212,7 @@ private fun TacticalRadarCard(peers: List<NeighborNode>) {
                 }
             }
             Text(
-                text = "Alcance estimado por RSSI · Verde ≥ 70% · Cian ≥ 45% · Ámbar < 45%",
+                text = stringResource(R.string.nodes_radar_legend),
                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                 color = MeshTextMuted,
                 textAlign = TextAlign.Center
@@ -307,9 +309,9 @@ private fun DetailedPeerCard(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 MetricChip("RSSI", "${peer.rssi} dBm")
-                MetricChip("Distancia", peer.formattedDistance())
+                MetricChip(stringResource(R.string.metric_distance), peer.formattedDistance())
                 MetricChip("PDR", "${(peer.pdr * 100).toInt()}%")
-                MetricChip("Saltos", "${peer.hopCount}")
+                MetricChip(stringResource(R.string.metric_hops), "${peer.hopCount}")
             }
 
             Row(
@@ -325,7 +327,7 @@ private fun DetailedPeerCard(
                 ) {
                     Icon(Icons.AutoMirrored.Rounded.Chat, null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Chat 1 a 1", fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.chat_direct_action), fontWeight = FontWeight.Bold)
                 }
                 OutlinedButton(
                     onClick = onWifiDirectClick,

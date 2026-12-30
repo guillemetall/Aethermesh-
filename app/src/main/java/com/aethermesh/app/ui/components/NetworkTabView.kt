@@ -20,6 +20,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BatteryAlert
 import androidx.compose.material.icons.rounded.BatterySaver
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Hub
@@ -32,10 +33,15 @@ import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -79,6 +85,7 @@ import com.example.ui.theme.MeshTextPrimary
 import com.example.ui.theme.MeshTextSecondary
 import com.example.ui.theme.MeshVoid
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun NetworkTabView(
     radioState: MeshRadioState,
@@ -332,8 +339,16 @@ fun NetworkTabView(
             }
         }
 
-        // Language / Idioma Card (Android 13+ per-app locales)
+        // Language / Idioma Dropdown Card (System Default + 6 languages, API 26-37+)
         item(key = "language_card") {
+            var langExpanded by remember { mutableStateOf(false) }
+            var selectedLangTag by remember { mutableStateOf(PowerAndRomHelper.getSelectedLanguageTag(context)) }
+            val systemDefaultLabel = stringResource(R.string.language_system_default)
+            val currentOptionLabel = PowerAndRomHelper.supportedLanguages
+                .firstOrNull { it.tag == selectedLangTag }
+                ?.let { if (it.tag.isEmpty()) systemDefaultLabel else it.nativeLabel }
+                ?: systemDefaultLabel
+
             Surface(
                 color = MeshSurfaceHigh,
                 shape = RoundedCornerShape(18.dp),
@@ -356,29 +371,65 @@ fun NetworkTabView(
                         style = MaterialTheme.typography.bodySmall,
                         color = MeshTextSecondary
                     )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ExposedDropdownMenuBox(
+                        expanded = langExpanded,
+                        onExpandedChange = { langExpanded = !langExpanded },
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        listOf("es" to "ES", "en" to "EN", "pt" to "PT", "fr" to "FR", "de" to "DE", "it" to "IT").forEach { (tag, code) ->
-                            Surface(
-                                onClick = { PowerAndRomHelper.openLanguageSettings(context, tag) },
-                                color = MeshSurface,
-                                shape = RoundedCornerShape(10.dp),
-                                border = BorderStroke(1.dp, MeshBorder),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("lang_chip_$tag")
-                            ) {
-                                Text(
-                                    text = code,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MeshCyan,
-                                    fontWeight = FontWeight.Bold,
-                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(vertical = 12.dp)
+                        OutlinedTextField(
+                            value = currentOptionLabel,
+                            onValueChange = {},
+                            readOnly = true,
+                            singleLine = true,
+                            label = { Text(stringResource(R.string.language_open_settings)) },
+                            trailingIcon = {
+                                ExposedDropdownMenuDefaults.TrailingIcon(expanded = langExpanded)
+                            },
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = MeshCyan,
+                                unfocusedBorderColor = MeshBorder,
+                                focusedTextColor = MeshTextPrimary,
+                                unfocusedTextColor = MeshTextPrimary,
+                                focusedLabelColor = MeshCyan,
+                                unfocusedLabelColor = MeshTextMuted
+                            ),
+                            modifier = Modifier
+                                .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable, enabled = true)
+                                .fillMaxWidth()
+                                .testTag("language_dropdown")
+                        )
+                        ExposedDropdownMenu(
+                            expanded = langExpanded,
+                            onDismissRequest = { langExpanded = false },
+                            containerColor = MeshSurface
+                        ) {
+                            PowerAndRomHelper.supportedLanguages.forEach { option ->
+                                val itemLabel = if (option.tag.isEmpty()) systemDefaultLabel else option.nativeLabel
+                                val isSelected = option.tag == selectedLangTag
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            text = itemLabel,
+                                            color = if (isSelected) MeshCyan else MeshTextPrimary,
+                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
+                                        )
+                                    },
+                                    trailingIcon = if (isSelected) {
+                                        {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Check,
+                                                contentDescription = null,
+                                                tint = MeshCyan,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                    } else null,
+                                    onClick = {
+                                        selectedLangTag = option.tag
+                                        langExpanded = false
+                                        PowerAndRomHelper.setAppLanguage(context, option.tag)
+                                    },
+                                    modifier = Modifier.testTag("lang_option_${option.tag.ifEmpty { "system" }}")
                                 )
                             }
                         }
@@ -430,7 +481,7 @@ fun NetworkTabView(
                     }
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = "Solo expone el canal Público y alertas SOS a invitados del Hotspot (rate-limit activo).",
+                        text = stringResource(R.string.portal_section_desc),
                         style = MaterialTheme.typography.bodySmall,
                         color = MeshTextSecondary
                     )
@@ -509,14 +560,14 @@ fun NetworkTabView(
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                         NetTelemetryTile(
-                            stringResource(R.string.telemetry_phy),
+                            stringResource(R.string.telemetry_ble_power),
                             if (radioState.bleLowPowerActive) stringResource(R.string.pro_ble_eco) else stringResource(R.string.pro_ble_perf),
                             if (radioState.bleLowPowerActive) MeshAmber else MeshCyan,
                             Modifier.weight(1f)
                         )
                         NetTelemetryTile(
                             "Wi-Fi Direct HD",
-                            if (radioState.wifiDirectConnectedPeer != null) "640×480 (64 KB)" else "En espera",
+                            if (radioState.wifiDirectConnectedPeer != null) "640×480 (64 KB)" else stringResource(R.string.status_standby),
                             if (radioState.wifiDirectConnectedPeer != null) MeshGreen else MeshTextMuted,
                             Modifier.weight(1f)
                         )

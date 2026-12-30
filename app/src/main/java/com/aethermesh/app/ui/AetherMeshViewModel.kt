@@ -103,6 +103,16 @@ class AetherMeshViewModel : ViewModel() {
         if (boundService === service) return
         detachService()
         boundService = service
+        service.refreshSystemPowerStatus()
+        service.router.refreshTelemetryNow()
+        _uiState.value = _uiState.value.copy(
+            messages = service.router.messages.value,
+            channels = service.router.channels.value,
+            peers = service.router.neighbors.value,
+            radioState = service.radioState.value,
+            telemetry = service.router.telemetry.value,
+            imageConfig = service.imageConfig.value
+        )
 
         observerJobs += viewModelScope.launch {
             service.router.messages.collect { list ->
@@ -184,7 +194,12 @@ class AetherMeshViewModel : ViewModel() {
     }
 
     fun refreshPowerStatus() {
-        boundService?.refreshSystemPowerStatus()
+        val svc = boundService ?: return
+        svc.refreshSystemPowerStatus()
+        svc.router.refreshTelemetryNow()
+        if (_uiState.value.missingPermissionsCount == 0) {
+            svc.startAllTransports()
+        }
     }
 
     fun selectTab(tab: AetherTab) {

@@ -65,6 +65,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
@@ -137,6 +138,7 @@ class AetherMeshService : Service() {
             if (level >= 0 && scale > 0) {
                 router.batteryPercent = ((level * 100f) / scale.toFloat()).toInt().coerceIn(0, 100)
                 updateAdaptiveBlePowerMode()
+                router.refreshTelemetryNow()
             }
         }
     }
@@ -284,20 +286,22 @@ class AetherMeshService : Service() {
     private fun updateAdaptiveBlePowerMode() {
         val lowPower = !isScreenInteractive || router.batteryPercent < 30
         bleTransceiver.setPowerSaveMode(lowPower)
-        _radioState.value = _radioState.value.copy(bleLowPowerActive = bleTransceiver.lowPowerMode.value)
+        _radioState.update { it.copy(bleLowPowerActive = bleTransceiver.lowPowerMode.value) }
     }
 
     fun refreshSystemPowerStatus() {
-        _radioState.value = _radioState.value.copy(
-            wifiAwareSupported = wifiAwareTransport.isSupported.value,
-            wifiAwareActive = wifiAwareTransport.isActive.value,
-            wifiAwarePeersCount = wifiAwareTransport.peerCount.value,
-            batteryOptimizationIgnored = PowerAndRomHelper.isIgnoringBatteryOptimizations(this),
-            backgroundLocationGranted = PowerAndRomHelper.hasBackgroundLocation(this),
-            bleLowPowerActive = bleTransceiver.lowPowerMode.value,
-            keystoreVaultActive = KeystoreVault.isAvailable(),
-            gcmAadEnabled = true
-        )
+        _radioState.update {
+            it.copy(
+                wifiAwareSupported = wifiAwareTransport.isSupported.value,
+                wifiAwareActive = wifiAwareTransport.isActive.value,
+                wifiAwarePeersCount = wifiAwareTransport.peerCount.value,
+                batteryOptimizationIgnored = PowerAndRomHelper.isIgnoringBatteryOptimizations(this),
+                backgroundLocationGranted = PowerAndRomHelper.hasBackgroundLocation(this),
+                bleLowPowerActive = bleTransceiver.lowPowerMode.value,
+                keystoreVaultActive = KeystoreVault.isAvailable(),
+                gcmAadEnabled = true
+            )
+        }
     }
 
     fun startAllTransports() {
@@ -319,6 +323,8 @@ class AetherMeshService : Service() {
                 acquireKeepAliveWakeLock()
                 router.batteryPercent = readRealBatteryPercent()
                 router.broadcastBeacon()
+                refreshSystemPowerStatus()
+                router.refreshTelemetryNow()
                 updateServiceNotification()
                 delay(BEACON_INTERVAL_MS)
             }
@@ -360,27 +366,33 @@ class AetherMeshService : Service() {
                 wifiDirectTransport.isActive,
                 wifiDirectTransport.connectedPeerName
             ) { bleOn, phy, bleStatus, wifiOn, wifiPeer ->
+                arrayOf<Any?>(bleOn, phy, bleStatus, wifiOn, wifiPeer)
+            }.collect { arr ->
+                val bleOn = arr[0] as Boolean
+                val phy = arr[1] as BlePhyMode
+                val bleStatus = arr[2] as String
+                val wifiOn = arr[3] as Boolean
+                val wifiPeer = arr[4] as String?
                 router.currentPhyMode = phy
-                _radioState.value.copy(
-                    bleActive = bleOn,
-                    blePhyMode = phy,
-                    bleExtendedSupported = bleTransceiver.extendedSupported.value,
-                    bleCodedSupported = bleTransceiver.codedSupported.value,
-                    wifiDirectActive = wifiOn,
-                    wifiDirectConnectedPeer = wifiPeer,
-                    statusMessage = bleStatus
-                )
-            }.collect { updated ->
-                _radioState.value = updated.copy(
-                    wifiAwareSupported = wifiAwareTransport.isSupported.value,
-                    wifiAwareActive = wifiAwareTransport.isActive.value,
-                    wifiAwarePeersCount = wifiAwareTransport.peerCount.value,
-                    batteryOptimizationIgnored = PowerAndRomHelper.isIgnoringBatteryOptimizations(this@AetherMeshService),
-                    backgroundLocationGranted = PowerAndRomHelper.hasBackgroundLocation(this@AetherMeshService),
-                    webPortalActive = _webPortalActive.value,
-                    webPortalUrl = _webPortalUrl.value,
-                    peerCount = router.neighbors.value.size
-                )
+                router.refreshTelemetryNow()
+                _radioState.update { current ->
+                    current.copy(
+                        bleActive = bleOn,
+                        blePhyMode = phy,
+                        bleExtendedSupported = bleTransceiver.extendedSupported.value,
+                        bleCodedSupported = bleTransceiver.codedSupported.value,
+                        bleLowPowerActive = bleTransceiver.lowPowerMode.value,
+                        wifiDirectActive = wifiOn,
+                        wifiDirectConnectedPeer = wifiPeer,
+                        statusMessage = bleStatus
+                    )
+                }
+            }
+        }
+
+        serviceScope.launch {
+            bleTransceiver.lowPowerMode.collect { lowPower ->
+                _radioState.update { it.copy(bleLowPowerActive = lowPower) }
             }
         }
 
@@ -390,11 +402,13 @@ class AetherMeshService : Service() {
                 wifiAwareTransport.isActive,
                 wifiAwareTransport.peerCount
             ) { sup, on, count -> Triple(sup, on, count) }.collect { (sup, on, count) ->
-                _radioState.value = _radioState.value.copy(
-                    wifiAwareSupported = sup,
-                    wifiAwareActive = on,
-                    wifiAwarePeersCount = count
-                )
+                _radioState.update {
+                    it.copy(
+                        wifiAwareSupported = sup,
+                        wifiAwareActive = on,
+                        wifiAwarePeersCount = count
+                    )
+                }
             }
         }
 
@@ -402,7 +416,7 @@ class AetherMeshService : Service() {
             combine(_webPortalActive, _webPortalUrl, router.neighbors) { on, url, peers -> Triple(on, url, peers.size) }
                 .collect { (on, url, count) ->
                     bleTransceiver.setNeighborCount(count)
-                    _radioState.value = _radioState.value.copy(webPortalActive = on, webPortalUrl = url, peerCount = count)
+                    _radioState.update { it.copy(webPortalActive = on, webPortalUrl = url, peerCount = count) }
                 }
         }
 
@@ -766,12 +780,14 @@ class AetherMeshService : Service() {
         runCatching { if (wakeLock?.isHeld == true) wakeLock?.release() }
         wakeLock = null
         runCatching { webPortal?.stop() }
-        _radioState.value = _radioState.value.copy(
-            bleActive = false,
-            wifiDirectActive = false,
-            wifiAwareActive = false,
-            webPortalActive = false
-        )
+        _radioState.update {
+            it.copy(
+                bleActive = false,
+                wifiDirectActive = false,
+                wifiAwareActive = false,
+                webPortalActive = false
+            )
+        }
     }
 
     override fun onDestroy() {

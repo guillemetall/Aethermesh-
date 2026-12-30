@@ -12,6 +12,7 @@ import com.aethermesh.app.model.NeighborNode
 import com.aethermesh.app.model.PacketType
 import com.aethermesh.app.model.RelayMode
 import com.aethermesh.app.model.TransportType
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -54,11 +55,19 @@ class AetherMeshRouter(
     initialRelayMode: RelayMode = if (initialBridgeEnabled) RelayMode.AUTO else RelayMode.SOS_ONLY
 ) {
     companion object {
-        const val LRU_CACHE_CAPACITY = 500
+        const val LRU_CACHE_CAPACITY = 2048
         const val NEIGHBOR_EXPIRY_MS = 30_000L
         const val ROUTE_EXPIRY_MS = 5L * 60L * 1000L
-        const val JITTER_MIN_MS = 5L
-        const val JITTER_MAX_MS = 45L
+        const val RELAY_INVERSE_RSSI_MAX_MS = 240L
+        const val JITTER_MIN_MS = 20L
+        const val JITTER_MAX_MS = 140L
+        const val DIRECTED_RELAY_MIN_MS = 10L
+        const val DIRECTED_RELAY_MAX_MS = 40L
+        const val SOS_JITTER_MIN_MS = 5L
+        const val SOS_JITTER_MAX_MS = 25L
+        const val DENSE_MESH_THRESHOLD = 6
+        const val DENSE_MESH_BACKOFF_MS = 80L
+        const val RREQ_COOLDOWN_MS = 15_000L
         const val LOW_BATTERY_RELAY_THRESHOLD = 20
     }
 
@@ -120,6 +129,7 @@ class AetherMeshRouter(
     private val pendingRelays = ConcurrentHashMap<Int, Job>()
     private val neighborsMap = ConcurrentHashMap<Int, NeighborNode>()
     private val routeTable = ConcurrentHashMap<Int, CachedRoute>()
+    private val lastRreqSentMs = ConcurrentHashMap<Int, Long>()
     private val channelsMap = ConcurrentHashMap<Short, MeshChannel>()
 
     private val deduplicatedCount = AtomicInteger(0)
@@ -164,13 +174,19 @@ class AetherMeshRouter(
             maintenanceJob = scope.launch {
                 while (isActive) {
                     delay(1_000L)
-                    pruneExpiredState()
-                    fragmentationManager.pruneExpired()
-                    if (crypto.checkAndRotateIfExpired()) {
-                        emitSystemMessage("ID efímero rotado a ${AetherCrypto.formatShortId(crypto.ephemeralNodeId)}")
-                        broadcastBeacon()
+                    try {
+                        pruneExpiredState()
+                        fragmentationManager.pruneExpired()
+                        if (crypto.checkAndRotateIfExpired()) {
+                            emitSystemMessage("ID efímero rotado a ${AetherCrypto.formatShortId(crypto.ephemeralNodeId)}")
+                            broadcastBeacon()
+                        }
+                        _telemetry.value = buildTelemetry()
+                    } catch (ce: CancellationException) {
+                        throw ce
+                    } catch (_: Throwable) {
+                        _telemetry.value = buildTelemetry()
                     }
-                    _telemetry.value = buildTelemetry()
                 }
             }
         }
@@ -198,6 +214,10 @@ class AetherMeshRouter(
         pendingRelays.values.forEach { it.cancel() }
         pendingRelays.clear()
         fragmentationManager.clear()
+    }
+
+    fun refreshTelemetryNow() {
+        _telemetry.value = buildTelemetry()
     }
 
     fun setRelayMode(mode: RelayMode) {
@@ -480,6 +500,7 @@ class AetherMeshRouter(
         var flags = AetherPacket.FLAG_ENCRYPTED
         if (usedEcdh) flags = flags or AetherPacket.FLAG_ECDH_PRIVATE
         if (useWifiDirect) flags = flags or AetherPacket.FLAG_FAST_TRANSPORT
+        val nextHop = selectBestNextHop(destinationId)
         val frags = fragmentationManager.fragmentMessage(
             type = PacketType.VOICE_CLIP,
             ttl = AetherPacket.DEFAULT_TTL,
@@ -487,7 +508,7 @@ class AetherMeshRouter(
             msgId = msgId,
             srcId = crypto.ephemeralNodeId,
             dstId = destinationId,
-            nextHopId = peer?.nodeId ?: destinationId,
+            nextHopId = nextHop?.nodeId ?: AetherPacket.BROADCAST_ID,
             batteryPct = batteryPercent,
             flags = flags.toByte(),
             payload = encrypted
@@ -536,6 +557,7 @@ class AetherMeshRouter(
         if (usedEcdh) flags = flags or AetherPacket.FLAG_ECDH_PRIVATE
         if (useWifiDirect) flags = flags or AetherPacket.FLAG_FAST_TRANSPORT
 
+        val nextHop = selectBestNextHop(destinationId)
         val frags = fragmentationManager.fragmentMessage(
             type = PacketType.IMAGE_MICRO,
             ttl = AetherPacket.DEFAULT_TTL,
@@ -543,7 +565,7 @@ class AetherMeshRouter(
             msgId = msgId,
             srcId = crypto.ephemeralNodeId,
             dstId = destinationId,
-            nextHopId = peer?.nodeId ?: destinationId,
+            nextHopId = nextHop?.nodeId ?: AetherPacket.BROADCAST_ID,
             batteryPct = batteryPercent,
             flags = flags.toByte(),
             payload = encrypted
@@ -702,6 +724,8 @@ class AetherMeshRouter(
     }
 
     fun sendRouteRequest(destinationId: Int) {
+        if (destinationId == AetherPacket.BROADCAST_ID || crypto.matchesLocalId(destinationId)) return
+        lastRreqSentMs[destinationId] = System.currentTimeMillis()
         val pkt = AetherPacket(
             type = PacketType.RREQ,
             ttl = AetherPacket.DEFAULT_TTL,
@@ -710,10 +734,20 @@ class AetherMeshRouter(
             srcId = crypto.ephemeralNodeId,
             dstId = destinationId,
             nextHopId = AetherPacket.BROADCAST_ID,
-            batteryPct = batteryPercent
+            batteryPct = batteryPercent,
+            payload = encodeForwarderPayload(crypto.ephemeralNodeId)
         )
         recordSeen(pkt.dedupHash())
         enqueueOutgoing(pkt, forceWifiDirect = false)
+    }
+
+    private fun triggerDiscoveryIfNeeded(destinationId: Int) {
+        if (destinationId == AetherPacket.BROADCAST_ID || crypto.matchesLocalId(destinationId)) return
+        val now = System.currentTimeMillis()
+        val last = lastRreqSentMs[destinationId] ?: 0L
+        if (now - last >= RREQ_COOLDOWN_MS) {
+            sendRouteRequest(destinationId)
+        }
     }
 
     private fun sendSelectiveAck(dstId: Int, targetMsgId: Int, channelHash: Short, missingMask: Int) {
@@ -785,13 +819,37 @@ class AetherMeshRouter(
         }
 
         rxCount.incrementAndGet()
-        updateNeighborFromPacket(packet, rssi, transport, bluetoothAddress)
-        updateRouteCache(packet.srcId, packet.srcId, packet.hopCount)
+        if (packet.hopCount == 0) {
+            updateNeighborFromPacket(packet, rssi, transport, bluetoothAddress)
+            updateRouteCache(packet.srcId, packet.srcId, 0)
+        } else {
+            decodeForwarderPayload(packet)?.let { forwarderId ->
+                if (forwarderId != AetherPacket.BROADCAST_ID && !crypto.matchesLocalId(forwarderId)) {
+                    neighborsMap.putIfAbsent(
+                        forwarderId,
+                        NeighborNode(
+                            nodeId = forwarderId,
+                            alias = "Peer-${AetherCrypto.formatShortId(forwarderId).take(4)}",
+                            rssi = rssi,
+                            batteryPercent = packet.batteryPct,
+                            lastSeenMs = System.currentTimeMillis(),
+                            transportType = transport,
+                            bluetoothAddress = bluetoothAddress
+                        )
+                    )
+                    emitNeighbors()
+                }
+                updateRouteCache(packet.srcId, forwarderId, packet.hopCount)
+            }
+        }
 
         // Check if this packet belongs to a foreign encrypted channel we have NOT joined
         val isForeignChannel = packet.isChannelScoped && !channelsMap.containsKey(packet.channelHash)
         if (isForeignChannel) {
-            if ((isBridgeRelayEnabled || packet.isSosPriority) && packet.ttl > 1) {
+            val isDirectedToOther = !packet.isBroadcast && packet.nextHopId != AetherPacket.BROADCAST_ID && !crypto.matchesLocalId(packet.nextHopId)
+            if (isDirectedToOther && !packet.isSosPriority) {
+                suppressedRelaysCount.incrementAndGet()
+            } else if ((isBridgeRelayEnabled || packet.isSosPriority) && packet.ttl > 1) {
                 scheduleSmartRelay(packet, rssi, isBlindBridge = true)
             }
             _telemetry.value = buildTelemetry()
@@ -804,7 +862,7 @@ class AetherMeshRouter(
         when (packet.type) {
             PacketType.BEACON -> handleBeacon(packet, rssi, transport, bluetoothAddress)
             PacketType.RREQ -> handleRouteRequest(packet)
-            PacketType.RREP -> updateRouteCache(packet.srcId, packet.srcId, packet.hopCount)
+            PacketType.RREP -> handleRouteReply(packet)
             PacketType.ACK_SELECTIVE -> if (isForUs) handleSelectiveAck(packet)
             PacketType.SOS -> handleSos(packet, transport)
             PacketType.DATA -> if (isForUs) {
@@ -837,9 +895,18 @@ class AetherMeshRouter(
             }
         }
 
-        val shouldRelay = (!isForUs || packet.isBroadcast) && packet.ttl > 1 && packet.type != PacketType.BEACON
+        val shouldRelay = (!isDirectToUs) && packet.ttl > 1 && packet.type != PacketType.BEACON &&
+            !(packet.type == PacketType.RREQ && isDirectToUs)
         if (shouldRelay && (isBridgeRelayEnabled || packet.isSosPriority)) {
-            scheduleSmartRelay(packet, rssi, isBlindBridge = !isForUs)
+            val isDirectedToOther = !packet.isBroadcast &&
+                packet.nextHopId != AetherPacket.BROADCAST_ID &&
+                !crypto.matchesLocalId(packet.nextHopId) &&
+                !packet.isSosPriority
+            if (isDirectedToOther) {
+                suppressedRelaysCount.incrementAndGet()
+            } else {
+                scheduleSmartRelay(packet, rssi, isBlindBridge = !isForUs)
+            }
         }
 
         _telemetry.value = buildTelemetry()
@@ -889,6 +956,10 @@ class AetherMeshRouter(
     }
 
     private fun handleRouteRequest(packet: AetherPacket) {
+        val reverseNextHop = decodeForwarderPayload(packet) ?: if (packet.hopCount == 0) packet.srcId else AetherPacket.BROADCAST_ID
+        if (reverseNextHop != AetherPacket.BROADCAST_ID) {
+            updateRouteCache(packet.srcId, reverseNextHop, packet.hopCount)
+        }
         if (crypto.matchesLocalId(packet.dstId)) {
             val reply = AetherPacket(
                 type = PacketType.RREP,
@@ -897,12 +968,18 @@ class AetherMeshRouter(
                 msgId = random.nextInt(),
                 srcId = crypto.ephemeralNodeId,
                 dstId = packet.srcId,
-                nextHopId = selectBestNextHop(packet.srcId)?.nodeId ?: AetherPacket.BROADCAST_ID,
-                batteryPct = batteryPercent
+                nextHopId = selectBestNextHop(packet.srcId, allowDiscovery = false)?.nodeId ?: reverseNextHop,
+                batteryPct = batteryPercent,
+                payload = encodeForwarderPayload(crypto.ephemeralNodeId)
             )
             recordSeen(reply.dedupHash())
             enqueueOutgoing(reply, forceWifiDirect = false)
         }
+    }
+
+    private fun handleRouteReply(packet: AetherPacket) {
+        val forwarderId = decodeForwarderPayload(packet) ?: if (packet.hopCount == 0) packet.srcId else return
+        updateRouteCache(packet.srcId, forwarderId, packet.hopCount)
     }
 
     private fun handleSelectiveAck(packet: AetherPacket) {
@@ -1092,24 +1169,63 @@ class AetherMeshRouter(
         }
     }
 
+    private fun encodeForwarderPayload(forwarderId: Int): ByteArray =
+        ByteBuffer.allocate(4).order(ByteOrder.BIG_ENDIAN).putInt(forwarderId).array()
+
+    private fun decodeForwarderPayload(packet: AetherPacket): Int? {
+        if ((packet.type != PacketType.RREQ && packet.type != PacketType.RREP) || packet.payload.size < 4) return null
+        return ByteBuffer.wrap(packet.payload).order(ByteOrder.BIG_ENDIAN).int
+    }
+
     private fun scheduleSmartRelay(packet: AetherPacket, rssi: Int, isBlindBridge: Boolean) {
-        val relayPacket = packet.copyForRelay()
+        val resolvedNextHop = if (packet.isBroadcast) {
+            AetherPacket.BROADCAST_ID
+        } else {
+            selectBestNextHop(packet.dstId, allowDiscovery = false)?.nodeId ?: AetherPacket.BROADCAST_ID
+        }
+        val baseRelay = packet.copyForRelay(newNextHopId = resolvedNextHop)
+        val relayPacket = if (packet.type == PacketType.RREQ || packet.type == PacketType.RREP) {
+            baseRelay.copy(payload = encodeForwarderPayload(crypto.ephemeralNodeId))
+        } else {
+            baseRelay
+        }
         val hash = packet.dedupHash()
 
-        val clampedRssi = rssi.coerceIn(-105, -45)
-        val inverseRssiDelay = (((clampedRssi + 105) / 60f) * 40f).roundToInt().toLong()
-        val jitter = Random.nextLong(JITTER_MIN_MS, JITTER_MAX_MS + 1)
-        val totalDelay = if (packet.isSosPriority) jitter else (inverseRssiDelay + jitter)
+        val isDirectedForUs = !packet.isBroadcast && crypto.matchesLocalId(packet.nextHopId)
+        val totalDelay = when {
+            packet.isSosPriority -> Random.nextLong(SOS_JITTER_MIN_MS, SOS_JITTER_MAX_MS + 1)
+            isDirectedForUs -> Random.nextLong(DIRECTED_RELAY_MIN_MS, DIRECTED_RELAY_MAX_MS + 1)
+            else -> {
+                val clampedRssi = rssi.coerceIn(-105, -45)
+                val inverseRssiDelay = (((clampedRssi + 105) / 60f) * RELAY_INVERSE_RSSI_MAX_MS).roundToInt().toLong()
+                val jitter = Random.nextLong(JITTER_MIN_MS, JITTER_MAX_MS + 1)
+                val densityBackoff = if (neighborsMap.size >= DENSE_MESH_THRESHOLD) DENSE_MESH_BACKOFF_MS else 0L
+                inverseRssiDelay + jitter + densityBackoff
+            }
+        }
 
         pendingRelays[hash] = scope.launch {
             delay(totalDelay)
-            pendingRelays.remove(hash)
+            pendingRelays.remove(hash) ?: return@launch
+            val frame = if (relayPacket.isBroadcast || relayPacket.nextHopId == AetherPacket.BROADCAST_ID) {
+                OutgoingFrame.Broadcast(relayPacket, preferFastTransport = false)
+            } else {
+                OutgoingFrame.Unicast(relayPacket, relayPacket.nextHopId, preferFastTransport = false)
+            }
             if (tokenBucket.tryConsume(1.0, isSosBypass = packet.isSosPriority)) {
                 forwardedCount.incrementAndGet()
                 if (isBlindBridge) bridgeRelayedCount.incrementAndGet()
                 txCount.incrementAndGet()
-                _outgoingFrames.tryEmit(OutgoingFrame.Broadcast(relayPacket, preferFastTransport = false))
+                _outgoingFrames.tryEmit(frame)
                 _telemetry.value = buildTelemetry()
+            } else if (relayPacket.priorityLevel() <= 1) {
+                forwardedCount.incrementAndGet()
+                if (isBlindBridge) bridgeRelayedCount.incrementAndGet()
+                tokenBucket.enqueuePriority1(frame)
+            } else {
+                forwardedCount.incrementAndGet()
+                if (isBlindBridge) bridgeRelayedCount.incrementAndGet()
+                tokenBucket.enqueuePriority2(frame)
             }
         }
     }
@@ -1123,7 +1239,7 @@ class AetherMeshRouter(
         neighborsMap[packet.srcId] = (existing ?: NeighborNode(packet.srcId, "Peer-${AetherCrypto.formatShortId(packet.srcId).take(4)}", rssi)).copy(
             rssi = rssi,
             pdr = updatedPdr,
-            hopCount = packet.hopCount.coerceAtLeast(1),
+            hopCount = 1,
             batteryPercent = packet.batteryPct,
             lastSeenMs = now,
             transportType = transport,
@@ -1135,23 +1251,33 @@ class AetherMeshRouter(
     }
 
     private fun updateRouteCache(destinationId: Int, nextHopId: Int, hopCount: Int) {
+        if (destinationId == AetherPacket.BROADCAST_ID || crypto.matchesLocalId(destinationId)) return
         val neighbor = neighborsMap[nextHopId] ?: return
         val score = neighbor.compositeScore()
         val now = System.currentTimeMillis()
+        val normalizedHops = hopCount.coerceAtLeast(0)
         val existing = routeTable[destinationId]
-        if (existing == null || existing.expiresAtMs < now || score >= existing.compositeScore) {
-            routeTable[destinationId] = CachedRoute(destinationId, nextHopId, hopCount, score, now + ROUTE_EXPIRY_MS)
+        val shouldReplace = existing == null ||
+            existing.expiresAtMs < now ||
+            normalizedHops < existing.hopCount ||
+            (normalizedHops == existing.hopCount && score >= existing.compositeScore)
+        if (shouldReplace) {
+            routeTable[destinationId] = CachedRoute(destinationId, nextHopId, normalizedHops, score, now + ROUTE_EXPIRY_MS)
         }
     }
 
-    private fun selectBestNextHop(destinationId: Int): NeighborNode? {
-        if (destinationId != AetherPacket.BROADCAST_ID) {
-            neighborsMap[destinationId]?.let { return it }
-            routeTable[destinationId]?.let { cached ->
-                if (cached.expiresAtMs > System.currentTimeMillis()) neighborsMap[cached.nextHopId]?.let { return it }
+    private fun selectBestNextHop(destinationId: Int, allowDiscovery: Boolean = true): NeighborNode? {
+        if (destinationId == AetherPacket.BROADCAST_ID) return null
+        neighborsMap[destinationId]?.let { return it }
+        routeTable[destinationId]?.let { cached ->
+            if (cached.expiresAtMs > System.currentTimeMillis()) {
+                neighborsMap[cached.nextHopId]?.let { return it }
             }
         }
-        return neighborsMap.values.maxByOrNull { it.compositeScore() }
+        if (allowDiscovery) {
+            triggerDiscoveryIfNeeded(destinationId)
+        }
+        return null
     }
 
     private fun recordSeen(hash: Int): Boolean {

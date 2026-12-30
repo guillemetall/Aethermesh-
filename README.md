@@ -20,11 +20,11 @@ Aplicación nativa Android (**Kotlin + Jetpack Compose + Material 3**) de mensaj
 - **Pacing adaptativo por densidad:** Espacia los fragmentos automáticamente cuando aumentan los vecinos cercanos (`+60 ms` con ≥ 4 nodos, `+120 ms` con ≥ 8 nodos).
 
 ### Bitrate adaptativo para voz e imágenes
-| Modo de enlace | Voz (IMA ADPCM) | Imagen (WEBP B/N o Color) |
+| Modo de enlace | Voz (AMR-NB 8 kHz + fallback ADPCM) | Imagen (WEBP B/N o Color) |
 |---|---|---|
-| **Coded S8** (largo alcance / señal débil ≤ -80 dBm) | `800 B/s` (`1,600 Hz`, máx. `4.5 s`) | Máx. `2.2 KB` (`160×120`) |
-| **Coded S2 / BLE 1M** | `1,000 B/s` (`2,000 Hz`, máx. `4.5 s`) | Máx. `3.6–3.8 KB` (`200×150`) |
-| **Wi-Fi Direct HD** | `2,000 B/s` (`4,000 Hz`, máx. `5.0 s`) | Máx. `64 KB` (`640×480`) |
+| **Coded S8** (largo alcance / señal débil ≤ -80 dBm) | `~650 B/s` (`4.75 kbps`, `8,000 Hz`, máx. `4.5 s`) | Máx. `2.2 KB` (`160×120`) |
+| **Coded S2 / BLE 1M** | `~900 B/s` (`6.70 kbps`, `8,000 Hz`, máx. `4.5 s`) | Máx. `3.6–3.8 KB` (`200×150`) |
+| **Wi-Fi Direct HD** | `~1,600 B/s` (`12.2 kbps`, `8,000 Hz`, máx. `5.0 s`) | Máx. `64 KB` (`640×480`) |
 
 - Selector integrado de **B/N o Color**, resolución (`160×120`, `200×150`, `240×180`) y presupuesto de peso máximo.
 
@@ -39,7 +39,7 @@ Aplicación nativa Android (**Kotlin + Jetpack Compose + Material 3**) de mensaj
 - **Brújula táctica offline:** Al tocar cualquier pin **GPS** o alerta **SOS**, muestra rumbo, distancia y flecha en vivo usando los sensores del teléfono (con botón opcional `geo:` para mapas instalados).
 - **Radar de nodos:** Visualización por RSSI con Composite Score (RSSI, PDR, saltos, batería).
 - **Optimización de energía:** Cambio automático de BLE entre `LOW_LATENCY` y `BALANCED` cuando se apaga la pantalla o la batería baja del 30% (reactivando alto rendimiento al enviar `SOS`), más accesos directos para batería sin restricciones, ubicación en segundo plano y auto-inicio en ROMs restrictivas (Xiaomi, Samsung, Oppo/OnePlus, Huawei, Vivo, ASUS).
-- **Multi-idioma:** Español (por defecto), English, Português, Français, Deutsch e Italiano.
+- **Multi-idioma:** Selector desplegable con idioma del sistema Android por defecto + Español, English, Português, Français, Deutsch e Italiano (compatible con Android 8–15+).
 
 ## Requisitos y compilación
 

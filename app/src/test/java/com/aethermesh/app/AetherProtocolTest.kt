@@ -210,4 +210,145 @@ class AetherProtocolTest {
         assertEquals(RadioBitrateMode.BLE_1M, RadioBitrateMode.resolve(BlePhyMode.LEGACY_1M, peerRssi = -70, wifiDirectConnected = false))
         assertEquals(RadioBitrateMode.WIFI_FAST, RadioBitrateMode.resolve(BlePhyMode.CODED_S8_LR, peerRssi = -60, wifiDirectConnected = true))
     }
+
+    @Test
+    fun voiceCodec_conditionsSpeechSizesAmrIf1AndFitsBleWindow() {
+        // AMR-NB IF1 frame byte sizes by 4-bit FT (0=4.75k -> 13B, 3=6.7k -> 18B, 7=12.2k -> 32B, 8=SID -> 6B)
+        assertEquals(13, AudioVoiceCodec.amrIf1FrameSize((0 shl 3).toByte()))
+        assertEquals(18, AudioVoiceCodec.amrIf1FrameSize((3 shl 3).toByte()))
+        assertEquals(32, AudioVoiceCodec.amrIf1FrameSize((7 shl 3).toByte()))
+        assertEquals(6, AudioVoiceCodec.amrIf1FrameSize((8 shl 3).toByte()))
+
+        // Quiet speech + low-frequency DC offset gets stripped and normalized safely
+        val quietDcPcm = ShortArray(1600) { i ->
+            (1800 + (Math.sin(i * 0.25) * 1800.0)).toInt().toShort()
+        }
+        val conditioned = AudioVoiceCodec.conditionSpeechPcm(quietDcPcm)
+        assertEquals(quietDcPcm.size, conditioned.size)
+        assertTrue(conditioned.maxOf { kotlin.math.abs(it.toInt()) } > 8_000)
+
+        val maxEncryptedPayload = FragmentationManager.MAX_TOTAL_FRAGMENTS * FragmentationManager.MAX_FRAGMENT_PAYLOAD_BYTES
+        val full45sPcm = ShortArray((AudioVoiceCodec.CAPTURE_SAMPLE_RATE * 4.5).toInt()) { i ->
+            ((Math.sin(i * 0.12) * 10_000).toInt()).toShort()
+        }
+        listOf(RadioBitrateMode.BLE_S8_LR, RadioBitrateMode.BLE_S2_BALANCED, RadioBitrateMode.BLE_1M).forEach { mode ->
+            val encoded = AudioVoiceCodec.encodeVoice(full45sPcm, mode)
+            assertTrue(encoded.isNotEmpty())
+            assertTrue("${mode.name} encoded ${encoded.size} + 36 > $maxEncryptedPayload", encoded.size + 36 <= maxEncryptedPayload)
+            val decoded = AudioVoiceCodec.decodeVoiceTo8k(encoded)
+            assertEquals(full45sPcm.size, decoded.size)
+        }
+    }
+
+    @Test
+    fun bleChunkAssembler_reassemblesOutOfOrderLegacyChunksWithoutMacDependence() {
+        val assemblerTx = com.aethermesh.app.radio.BleChunkAssembler()
+        val assemblerRx = com.aethermesh.app.radio.BleChunkAssembler()
+        val original = ByteArray(176) { idx -> ((idx * 17) and 0xFF).toByte() }
+
+        val chunks = assemblerTx.fragmentPacket(original, maxChunkPayload = 20)
+        assertEquals(9, chunks.size)
+
+        // Feed chunks in reversed/shuffled order (simulating BLE RPA MAC rotation where address changes)
+        var assembled: ByteArray? = null
+        chunks.reversed().forEachIndexed { idx, chunk ->
+            val res = assemblerRx.onChunkReceived(chunk, nowMs = 1_000L + idx * 50L)
+            if (idx < chunks.lastIndex) {
+                assertNull(res)
+            } else {
+                assembled = res
+            }
+        }
+        assertNotNull(assembled)
+        assertArrayEquals(original, assembled)
+    }
+
+    @Test
+    fun router_suppressesNonDesignatedUnicastAndPreventsMultiHopNeighborPollution() {
+        val scope = CoroutineScope(SupervisorJob())
+        try {
+            val router = AetherMeshRouter(crypto = AetherCrypto(), scope = scope)
+            val myId = router.crypto.ephemeralNodeId
+            val senderId = 0x11112222
+            val dstId = 0x33334444
+            val designatedRelayId = 0x55556666
+
+            // Unicast packet relayed at hopCount=1 addressed to another nextHopId -> must suppress & NOT pollute neighborsMap
+            val foreignUnicast = AetherPacket(
+                type = PacketType.DATA,
+                ttl = 6,
+                channelHash = AetherCrypto.PUBLIC_CHANNEL_HASH,
+                msgId = 777,
+                srcId = senderId,
+                dstId = dstId,
+                nextHopId = designatedRelayId,
+                hopCount = 1,
+                payload = "enc".toByteArray()
+            )
+            router.onPacketReceived(foreignUnicast, rssi = -65, transport = com.aethermesh.app.model.TransportType.BLE_S8_LR)
+
+            assertEquals(1, router.telemetry.value.suppressedRelays)
+            assertTrue("Multi-hop packet must not add distant srcId to 1-hop neighbors", router.neighbors.value.none { it.nodeId == senderId })
+            assertNotEquals(myId, senderId)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun router_discoversMultiHopRouteViaRreqAndRrep() {
+        val scope = CoroutineScope(SupervisorJob())
+        try {
+            val routerA = AetherMeshRouter(crypto = AetherCrypto(), scope = scope)
+            val routerB = AetherMeshRouter(crypto = AetherCrypto(), scope = scope)
+            val routerC = AetherMeshRouter(crypto = AetherCrypto(), scope = scope)
+
+            val idA = routerA.crypto.ephemeralNodeId
+            val idB = routerB.crypto.ephemeralNodeId
+            val idC = routerC.crypto.ephemeralNodeId
+
+            // Register 1-hop adjacency A <-> B <-> C via direct hopCount=0 packets (no Android JSONObject stub)
+            fun directLinkPacket(fromId: Int, toId: Int, msgId: Int) = AetherPacket(
+                type = PacketType.ACK_SELECTIVE,
+                ttl = 1,
+                channelHash = AetherCrypto.PUBLIC_CHANNEL_HASH,
+                msgId = msgId,
+                srcId = fromId,
+                dstId = toId,
+                nextHopId = toId,
+                hopCount = 0
+            )
+            routerB.onPacketReceived(directLinkPacket(idA, idB, 101), -68, com.aethermesh.app.model.TransportType.BLE_S8_LR)
+            routerB.onPacketReceived(directLinkPacket(idC, idB, 102), -70, com.aethermesh.app.model.TransportType.BLE_S8_LR)
+            routerA.onPacketReceived(directLinkPacket(idB, idA, 103), -68, com.aethermesh.app.model.TransportType.BLE_S8_LR)
+            routerC.onPacketReceived(directLinkPacket(idB, idC, 104), -70, com.aethermesh.app.model.TransportType.BLE_S8_LR)
+
+            // C receives an RREP originated by A and forwarded by B (hopCount=1, payload=idB)
+            val rrepFromA = AetherPacket(
+                type = PacketType.RREP,
+                ttl = 6,
+                channelHash = AetherCrypto.PUBLIC_CHANNEL_HASH,
+                msgId = 9991,
+                srcId = idA,
+                dstId = idC,
+                nextHopId = idC,
+                hopCount = 1,
+                payload = java.nio.ByteBuffer.allocate(4).order(java.nio.ByteOrder.BIG_ENDIAN).putInt(idB).array()
+            )
+            routerC.onPacketReceived(rrepFromA, rssi = -70, transport = com.aethermesh.app.model.TransportType.BLE_S8_LR)
+
+            // Both 1-hop B (from direct link) and 2-hop A (via B from RREP) are cached
+            assertEquals(2, routerC.telemetry.value.cachedRoutesCount)
+
+            routerC.sendVoiceClip(byteArrayOf(0xAE.toByte(), 1, 2, 3), 1_000L, listOf(0.5f), destinationId = idA)
+            val queued = routerC.tokenBucket.pollNextIfTokenAvailable<AetherMeshRouter.OutgoingFrame>()
+            assertTrue("Expected directed Unicast frame via discovered nextHop", queued is AetherMeshRouter.OutgoingFrame.Unicast)
+            val unicast = queued as AetherMeshRouter.OutgoingFrame.Unicast
+            assertEquals(idB, unicast.nextHopId)
+            assertEquals(idB, unicast.packet.nextHopId)
+        } finally {
+            scope.cancel()
+        }
+    }
 }
+

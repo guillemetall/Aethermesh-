@@ -13,6 +13,8 @@ import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.AudioTrack
+import android.media.MediaCodec
+import android.media.MediaFormat
 import android.media.MediaRecorder
 import android.os.Build
 import android.util.Log
@@ -43,6 +45,7 @@ import com.aethermesh.app.model.BlePhyMode
 enum class RadioBitrateMode(
     val shortLabel: String,
     val voiceDecimate: Int,
+    val amrBitrateBps: Int,
     val voiceBytesPerSec: Int,
     val maxVoiceMs: Long,
     val maxImageBytes: Int,
@@ -52,9 +55,10 @@ enum class RadioBitrateMode(
 ) {
     BLE_S8_LR(
         shortLabel = "Coded S8",
-        voiceDecimate = 5, // 1,600 Hz -> 800 B/s
-        voiceBytesPerSec = 800,
-        maxVoiceMs = 4_500L, // <= 3,644 B encrypted (25 frags)
+        voiceDecimate = 5, // ADPCM fallback 1,600 Hz
+        amrBitrateBps = 4_750, // AMR-NB 4.75 kbps @ 8,000 Hz (~650 B/s)
+        voiceBytesPerSec = 650,
+        maxVoiceMs = 4_500L, // <= 2,969 B encrypted (20 frags)
         maxImageBytes = 2_200,
         maxImageWidth = 160,
         maxImageHeight = 120,
@@ -62,9 +66,10 @@ enum class RadioBitrateMode(
     ),
     BLE_S2_BALANCED(
         shortLabel = "Coded S2",
-        voiceDecimate = 4, // 2,000 Hz -> 1,000 B/s
-        voiceBytesPerSec = 1_000,
-        maxVoiceMs = 4_500L, // <= 4,544 B encrypted (31 frags)
+        voiceDecimate = 4, // ADPCM fallback 2,000 Hz
+        amrBitrateBps = 6_700, // AMR-NB 6.70 kbps @ 8,000 Hz (~900 B/s)
+        voiceBytesPerSec = 900,
+        maxVoiceMs = 4_500L, // <= 4,094 B encrypted (28 frags)
         maxImageBytes = 3_600,
         maxImageWidth = 200,
         maxImageHeight = 150,
@@ -72,9 +77,10 @@ enum class RadioBitrateMode(
     ),
     BLE_1M(
         shortLabel = "BLE 1M",
-        voiceDecimate = 4, // 2,000 Hz -> 1,000 B/s
-        voiceBytesPerSec = 1_000,
-        maxVoiceMs = 4_500L, // <= 4,544 B encrypted (31 frags)
+        voiceDecimate = 4,
+        amrBitrateBps = 6_700, // AMR-NB 6.70 kbps @ 8,000 Hz (~900 B/s)
+        voiceBytesPerSec = 900,
+        maxVoiceMs = 4_500L, // <= 4,094 B encrypted (28 frags)
         maxImageBytes = 3_800,
         maxImageWidth = 200,
         maxImageHeight = 150,
@@ -82,8 +88,9 @@ enum class RadioBitrateMode(
     ),
     WIFI_FAST(
         shortLabel = "Wi-Fi HD",
-        voiceDecimate = 2, // 4,000 Hz -> 2,000 B/s
-        voiceBytesPerSec = 2_000,
+        voiceDecimate = 2, // ADPCM fallback 4,000 Hz
+        amrBitrateBps = 12_200, // AMR-NB 12.2 kbps @ 8,000 Hz (~1,600 B/s)
+        voiceBytesPerSec = 1_600,
         maxVoiceMs = 5_000L,
         maxImageBytes = 64_000,
         maxImageWidth = 640,
@@ -322,10 +329,18 @@ class AudioVoiceCodec(
         const val DECIMATE_FACTOR = 4 // 8000 / 4 = 2000 Hz -> 4-bit ADPCM = 1 KB/s (S2 / 1M)
         const val DECIMATE_FACTOR_WIFI = 2 // 8000 / 2 = 4000 Hz -> 2 KB/s for fast Wi-Fi Direct links
         const val ENCODED_SAMPLE_RATE = CAPTURE_SAMPLE_RATE / DECIMATE_FACTOR
-        const val MAX_RECORD_MS = 4_500L // Safe <= 31 BLE frags at 1,000 B/s (and 25 frags at 800 B/s)
+        const val MAX_RECORD_MS = 4_500L // Safe <= 28 BLE frags even at 6.7 kbps AMR-NB
         const val MAX_RECORD_MS_WIFI = 5_000L
         private const val HEADER_MAGIC: Byte = 0xAD.toByte()
+        const val HEADER_MAGIC_AMR: Byte = 0xAE.toByte()
         private const val HEADER_SIZE = 8
+        private const val AMR_FRAME_SAMPLES = 160 // 20 ms at 8,000 Hz
+
+        // 3GPP TS 26.101 IF1 AMR-NB frame total byte sizes indexed by 4-bit FT (0..15)
+        private val AMR_IF1_FRAME_BYTES = intArrayOf(
+            13, 14, 16, 18, 20, 21, 27, 32,
+            6, 1, 1, 1, 1, 1, 1, 1
+        )
 
         private val INDEX_TABLE = intArrayOf(
             -1, -1, -1, -1, 2, 4, 6, 8,
@@ -448,14 +463,244 @@ class AudioVoiceCodec(
             val ratio = (CAPTURE_SAMPLE_RATE.toFloat() / encodedRate.toFloat()).coerceAtLeast(1f)
             val outLen = (sampleCount * ratio).toInt().coerceAtMost(CAPTURE_SAMPLE_RATE * 6)
             val outPcm = ShortArray(outLen)
+            var lp = 0f
             for (i in 0 until outLen) {
                 val srcPos = i / ratio
                 val i0 = srcPos.toInt().coerceIn(0, sampleCount - 1)
                 val i1 = (i0 + 1).coerceIn(0, sampleCount - 1)
                 val frac = srcPos - i0
-                outPcm[i] = (lowRate[i0] * (1f - frac) + lowRate[i1] * frac).toInt().coerceIn(-32768, 32767).toShort()
+                val interp = lowRate[i0] * (1f - frac) + lowRate[i1] * frac
+                lp = lp * 0.28f + interp * 0.72f
+                outPcm[i] = lp.toInt().coerceIn(-32768, 32767).toShort()
             }
             return outPcm
+        }
+
+        /**
+         * Strips low-frequency rumble (<100 Hz) and softly normalizes quiet speech
+         * before encoding so ultra-low-bitrate codecs preserve maximum vocal clarity.
+         */
+        fun conditionSpeechPcm(pcm8k: ShortArray): ShortArray {
+            if (pcm8k.isEmpty()) return pcm8k
+            val filtered = FloatArray(pcm8k.size)
+            var prevX = 0f
+            var prevY = 0f
+            var peak = 1f
+            for (i in pcm8k.indices) {
+                val x = pcm8k[i].toFloat()
+                val y = x - prevX + 0.94f * prevY
+                prevX = x
+                prevY = y
+                filtered[i] = y
+                val a = abs(y)
+                if (a > peak) peak = a
+            }
+            val gain = if (peak > 450f) (22_000f / peak).coerceIn(0.8f, 4.0f) else 1.0f
+            return ShortArray(pcm8k.size) { i ->
+                (filtered[i] * gain).roundToInt().coerceIn(-32768, 32767).toShort()
+            }
+        }
+
+        fun amrIf1FrameSize(headerByte: Byte): Int {
+            val ft = (headerByte.toInt() ushr 3) and 0x0F
+            return AMR_IF1_FRAME_BYTES[ft]
+        }
+
+        /**
+         * Encodes 8 kHz PCM using native Android MediaCodec AMR-NB (audio/3gpp, 4.75–12.2 kbps @ 8 kHz).
+         * Falls back automatically to ADPCM (0xAD) if the runtime lacks an AMR-NB encoder.
+         */
+        fun encodeVoice(pcm8k: ShortArray, mode: RadioBitrateMode): ByteArray {
+            if (pcm8k.isEmpty()) return ByteArray(0)
+            val conditioned = conditionSpeechPcm(pcm8k)
+            val amrBytes = runCatching { encodeAmrNb(conditioned, mode.amrBitrateBps, mode.ordinal) }.getOrNull()
+            if (amrBytes != null && amrBytes.size > HEADER_SIZE) {
+                return amrBytes
+            }
+            return encodeAdpcm(conditioned, mode.voiceDecimate)
+        }
+
+        fun decodeVoiceTo8k(encoded: ByteArray): ShortArray {
+            if (encoded.size <= HEADER_SIZE) return ShortArray(0)
+            return when (encoded[0]) {
+                HEADER_MAGIC_AMR -> runCatching { decodeAmrNbTo8k(encoded) }.getOrDefault(ShortArray(0))
+                HEADER_MAGIC -> decodeAdpcmTo8k(encoded)
+                else -> ShortArray(0)
+            }
+        }
+
+        private fun encodeAmrNb(pcm8k: ShortArray, bitrateBps: Int, modeOrdinal: Int): ByteArray? {
+            val paddedLen = ((pcm8k.size + AMR_FRAME_SAMPLES - 1) / AMR_FRAME_SAMPLES) * AMR_FRAME_SAMPLES
+            val padded = if (paddedLen == pcm8k.size) pcm8k else pcm8k.copyOf(paddedLen)
+
+            val codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_AMR_NB)
+            val outStream = ByteArrayOutputStream(padded.size / 6)
+            try {
+                val format = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AMR_NB, CAPTURE_SAMPLE_RATE, 1).apply {
+                    setInteger(MediaFormat.KEY_BIT_RATE, bitrateBps)
+                    setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, AMR_FRAME_SAMPLES * 4)
+                }
+                codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+                codec.start()
+
+                val info = MediaCodec.BufferInfo()
+                var sampleOffset = 0
+                var eosSent = false
+                var sawEos = false
+                var spins = 0
+
+                while (!sawEos && spins < 500) {
+                    spins++
+                    if (!eosSent) {
+                        val inIdx = codec.dequeueInputBuffer(5_000L)
+                        if (inIdx >= 0) {
+                            val inBuf = codec.getInputBuffer(inIdx) ?: continue
+                            inBuf.clear()
+                            if (sampleOffset >= padded.size) {
+                                codec.queueInputBuffer(inIdx, 0, 0, 0L, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                                eosSent = true
+                            } else {
+                                val maxShorts = (inBuf.remaining() / 2).coerceAtMost(padded.size - sampleOffset)
+                                val chunkBytes = maxShorts * 2
+                                inBuf.order(ByteOrder.LITTLE_ENDIAN)
+                                for (i in 0 until maxShorts) {
+                                    inBuf.putShort(padded[sampleOffset + i])
+                                }
+                                val ptsUs = (sampleOffset * 1_000_000L) / CAPTURE_SAMPLE_RATE
+                                sampleOffset += maxShorts
+                                val flags = if (sampleOffset >= padded.size) {
+                                    eosSent = true
+                                    MediaCodec.BUFFER_FLAG_END_OF_STREAM
+                                } else 0
+                                codec.queueInputBuffer(inIdx, 0, chunkBytes, ptsUs, flags)
+                            }
+                        }
+                    }
+
+                    var outIdx = codec.dequeueOutputBuffer(info, 5_000L)
+                    while (outIdx >= 0) {
+                        val outBuf = codec.getOutputBuffer(outIdx)
+                        if (outBuf != null && info.size > 0 && (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0) {
+                            outBuf.position(info.offset)
+                            outBuf.limit(info.offset + info.size)
+                            val tmp = ByteArray(info.size)
+                            outBuf.get(tmp)
+                            outStream.write(tmp)
+                        }
+                        if ((info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
+                            sawEos = true
+                        }
+                        codec.releaseOutputBuffer(outIdx, false)
+                        if (sawEos) break
+                        outIdx = codec.dequeueOutputBuffer(info, 0L)
+                    }
+                }
+            } finally {
+                runCatching { codec.stop() }
+                runCatching { codec.release() }
+            }
+
+            val rawFrames = outStream.toByteArray()
+            if (rawFrames.isEmpty()) return null
+
+            return ByteBuffer.allocate(HEADER_SIZE + rawFrames.size).order(ByteOrder.BIG_ENDIAN)
+                .put(HEADER_MAGIC_AMR)
+                .putShort(CAPTURE_SAMPLE_RATE.toShort())
+                .putInt(pcm8k.size)
+                .put(modeOrdinal.toByte())
+                .put(rawFrames)
+                .array()
+        }
+
+        private fun decodeAmrNbTo8k(encoded: ByteArray): ShortArray {
+            if (encoded.size <= HEADER_SIZE || encoded[0] != HEADER_MAGIC_AMR) return ShortArray(0)
+            val buf = ByteBuffer.wrap(encoded).order(ByteOrder.BIG_ENDIAN)
+            buf.get()
+            val sampleRate = buf.short.toInt() and 0xFFFF
+            val expectedSamples = buf.int.coerceIn(0, CAPTURE_SAMPLE_RATE * 10)
+            buf.get()
+            val stream = ByteArray(encoded.size - HEADER_SIZE)
+            buf.get(stream)
+            if (stream.isEmpty() || expectedSamples <= 0) return ShortArray(0)
+
+            // Split concatenated AMR-NB IF1 frames accurately using the 4-bit FT field
+            val frames = mutableListOf<ByteArray>()
+            var pos = 0
+            while (pos < stream.size) {
+                val frameLen = amrIf1FrameSize(stream[pos])
+                if (frameLen <= 0 || pos + frameLen > stream.size) break
+                frames.add(stream.copyOfRange(pos, pos + frameLen))
+                pos += frameLen
+            }
+            if (frames.isEmpty()) return ShortArray(0)
+
+            val codec = MediaCodec.createDecoderByType(MediaFormat.MIMETYPE_AUDIO_AMR_NB)
+            val pcmBytes = ByteArrayOutputStream(expectedSamples * 2)
+            try {
+                val format = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AMR_NB, sampleRate.coerceAtLeast(CAPTURE_SAMPLE_RATE), 1).apply {
+                    setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 64)
+                }
+                codec.configure(format, null, null, 0)
+                codec.start()
+
+                val info = MediaCodec.BufferInfo()
+                var frameIdx = 0
+                var eosSent = false
+                var sawEos = false
+                var spins = 0
+
+                while (!sawEos && spins < 600) {
+                    spins++
+                    if (!eosSent) {
+                        val inIdx = codec.dequeueInputBuffer(5_000L)
+                        if (inIdx >= 0) {
+                            val inBuf = codec.getInputBuffer(inIdx) ?: continue
+                            inBuf.clear()
+                            if (frameIdx >= frames.size) {
+                                codec.queueInputBuffer(inIdx, 0, 0, 0L, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                                eosSent = true
+                            } else {
+                                val f = frames[frameIdx]
+                                inBuf.put(f)
+                                val ptsUs = frameIdx * 20_000L
+                                frameIdx++
+                                val flags = if (frameIdx >= frames.size) {
+                                    eosSent = true
+                                    MediaCodec.BUFFER_FLAG_END_OF_STREAM
+                                } else 0
+                                codec.queueInputBuffer(inIdx, 0, f.size, ptsUs, flags)
+                            }
+                        }
+                    }
+
+                    var outIdx = codec.dequeueOutputBuffer(info, 5_000L)
+                    while (outIdx >= 0) {
+                        val outBuf = codec.getOutputBuffer(outIdx)
+                        if (outBuf != null && info.size > 0 && (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0) {
+                            outBuf.position(info.offset)
+                            outBuf.limit(info.offset + info.size)
+                            val tmp = ByteArray(info.size)
+                            outBuf.get(tmp)
+                            pcmBytes.write(tmp)
+                        }
+                        if ((info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
+                            sawEos = true
+                        }
+                        codec.releaseOutputBuffer(outIdx, false)
+                        if (sawEos) break
+                        outIdx = codec.dequeueOutputBuffer(info, 0L)
+                    }
+                }
+            } finally {
+                runCatching { codec.stop() }
+                runCatching { codec.release() }
+            }
+
+            val rawPcm = pcmBytes.toByteArray()
+            val totalShorts = (rawPcm.size / 2).coerceAtMost(expectedSamples)
+            if (totalShorts <= 0) return ShortArray(0)
+            val bb = ByteBuffer.wrap(rawPcm).order(ByteOrder.LITTLE_ENDIAN)
+            return ShortArray(totalShorts) { bb.short }
         }
     }
 
@@ -464,6 +709,7 @@ class AudioVoiceCodec(
     private val pcmBufferList = ArrayList<Short>(CAPTURE_SAMPLE_RATE * 5)
     private val waveformSamples = mutableListOf<Float>()
     private var recordStartMs = 0L
+    private var currentBitrateMode = RadioBitrateMode.BLE_S8_LR
     private var currentDecimateFactor = DECIMATE_FACTOR
     private var currentMaxRecordMs = MAX_RECORD_MS
 
@@ -496,8 +742,10 @@ class AudioVoiceCodec(
         onMaxDurationReached: ((CompressedVoiceClip) -> Unit)? = null
     ): Boolean {
         if (_isRecording.value || !hasRecordPermission()) return false
-        currentDecimateFactor = bitrateMode?.voiceDecimate ?: if (highQualityWifi) DECIMATE_FACTOR_WIFI else DECIMATE_FACTOR
-        currentMaxRecordMs = bitrateMode?.maxVoiceMs ?: if (highQualityWifi) MAX_RECORD_MS_WIFI else MAX_RECORD_MS
+        val resolvedMode = bitrateMode ?: if (highQualityWifi) RadioBitrateMode.WIFI_FAST else RadioBitrateMode.BLE_S2_BALANCED
+        currentBitrateMode = resolvedMode
+        currentDecimateFactor = resolvedMode.voiceDecimate
+        currentMaxRecordMs = resolvedMode.maxVoiceMs
         val activeMaxMs = currentMaxRecordMs
         return runCatching {
             stopPlayback()
@@ -571,9 +819,15 @@ class AudioVoiceCodec(
         _liveAmplitude.value = 0f
         _recordingElapsedMs.value = 0L
 
-        val factor = currentDecimateFactor
-        if (pcmCopy.size < factor * 8) return null
-        return CompressedVoiceClip(encodeAdpcm(pcmCopy, factor), elapsed, wf, CAPTURE_SAMPLE_RATE / factor)
+        val mode = currentBitrateMode
+        if (pcmCopy.size < mode.voiceDecimate * 8) return null
+        val encoded = encodeVoice(pcmCopy, mode)
+        val encodedRate = if (encoded.isNotEmpty() && encoded[0] == HEADER_MAGIC_AMR) {
+            CAPTURE_SAMPLE_RATE
+        } else {
+            CAPTURE_SAMPLE_RATE / mode.voiceDecimate
+        }
+        return CompressedVoiceClip(encoded, elapsed, wf, encodedRate)
     }
 
     fun togglePlayback(messageId: String, encodedBytes: ByteArray?) {
@@ -583,7 +837,7 @@ class AudioVoiceCodec(
         }
         stopPlayback()
         if (encodedBytes == null || encodedBytes.isEmpty()) return
-        val pcm8k = decodeAdpcmTo8k(encodedBytes)
+        val pcm8k = decodeVoiceTo8k(encodedBytes)
         if (pcm8k.isEmpty()) return
 
         _playingMessageId.value = messageId

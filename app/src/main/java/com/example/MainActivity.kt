@@ -22,9 +22,14 @@ import com.aethermesh.app.media.QrCodeHelper
 import com.aethermesh.app.service.AetherMeshService
 import com.aethermesh.app.ui.AetherMeshScreen
 import com.aethermesh.app.ui.AetherMeshViewModel
+import com.aethermesh.app.util.PowerAndRomHelper
 import com.example.ui.theme.AetherMeshTheme
 
 class MainActivity : ComponentActivity() {
+
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(PowerAndRomHelper.wrapLocaleContext(newBase))
+    }
 
     private val meshViewModel: AetherMeshViewModel by viewModels()
     private var serviceBound = false
@@ -150,7 +155,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        meshViewModel.refreshPowerStatus()
+        if (serviceBound) {
+            meshViewModel.onPermissionsUpdated(countMissingPermissions())
+            meshViewModel.refreshPowerStatus()
+        }
     }
 
     override fun onStop() {

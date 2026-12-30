@@ -1,10 +1,5 @@
 package com.aethermesh.app.ui.components
 
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -36,11 +31,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -75,14 +68,6 @@ fun AetherTopBar(
     onToolsClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val pulseTransition = rememberInfiniteTransition(label = "sos_pulse")
-    val pulseScale by pulseTransition.animateFloat(
-        initialValue = 1f,
-        targetValue = 1.07f,
-        animationSpec = infiniteRepeatable(tween(900), RepeatMode.Reverse),
-        label = "sos_scale"
-    )
-
     Surface(
         color = MeshSurface,
         modifier = modifier.fillMaxWidth()
@@ -133,9 +118,7 @@ fun AetherTopBar(
                     color = MeshRedContainer,
                     shape = RoundedCornerShape(14.dp),
                     border = BorderStroke(1.2.dp, MeshRed),
-                    modifier = Modifier
-                        .scale(pulseScale)
-                        .testTag("sos_button")
+                    modifier = Modifier.testTag("sos_button")
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),

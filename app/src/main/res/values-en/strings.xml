@@ -33,7 +33,7 @@
     <string name="composer_placeholder">Encrypted channel message…</string>
     <string name="composer_placeholder_dm">1-to-1 chat + Voice/Image…</string>
     <string name="ptt_hold_label">Hold voice (4.5s)</string>
-    <string name="ptt_recording_label">ADPCM · %1$ss / 4.5s</string>
+    <string name="ptt_recording_label">AMR 8kHz · %1$ss / 4.5s</string>
     <string name="send_gps_cd">Attach offline GPS pin</string>
     <string name="send_image_cd">Send compressed micro-image</string>
     <string name="send_message_cd">Send message</string>
@@ -41,9 +41,9 @@
     <string name="voice_call_cd">Start Wi-Fi Direct link</string>
     <string name="share_qr_cd">Show channel QR code</string>
 
-    <string name="empty_mesh_body">AetherMesh operates off-grid over BLE Coded PHY S8. Send text or GPS in channels, or pick a Peer for ADPCM voice notes and WEBP micro-images.</string>
+    <string name="empty_mesh_body">AetherMesh operates off-grid over BLE Coded PHY S8. Send text or GPS in channels, or pick a Peer for 8kHz AMR voice notes and WEBP micro-images.</string>
     <string name="empty_dm_title">Private 1-to-1 Chat · ECDH P-256</string>
-    <string name="empty_dm_body">End-to-end encrypted with %1$s. Send text, offline GPS, ADPCM voice notes or WEBP micro-images (≤ 2.4 KB).</string>
+    <string name="empty_dm_body">End-to-end encrypted with %1$s. Send text, offline GPS, 8kHz AMR voice notes or WEBP micro-images (≤ 2.4 KB).</string>
 
     <string name="media_picker_title">Send WEBP Image</string>
     <string name="media_picker_subtitle">Adjust color, resolution, and max size for BLE Coded S8 (safe ceiling: 4.6 KB / 31 frags).</string>
@@ -97,6 +97,7 @@
     <string name="telemetry_rotation">Next ID rotation</string>
     <string name="telemetry_battery">Node battery</string>
     <string name="telemetry_phy">BLE PHY mode</string>
+    <string name="telemetry_ble_power">BLE power</string>
     <string name="telemetry_rotate_now">Rotate ID now</string>
 
     <string name="security_section_title">Identity &amp; AES-128 Key</string>
@@ -106,7 +107,7 @@
 
     <string name="gps_card_title">Offline GPS pin</string>
     <string name="gps_open_map">Open coordinates</string>
-    <string name="voice_clip_title">Compressed ADPCM clip</string>
+    <string name="voice_clip_title">AMR 8 kHz voice note</string>
     <string name="voice_playing">Playing…</string>
     <string name="voice_play">Play</string>
     <string name="voice_stop">Stop</string>
@@ -128,8 +129,23 @@
     <string name="rom_open_settings">Open settings</string>
 
     <string name="language_section_title">Language / Idioma</string>
-    <string name="language_system_hint">Supports Español, English, Português, Français, Deutsch and Italiano.</string>
-    <string name="language_open_settings">App language</string>
+    <string name="language_system_hint">Follows your Android system language by default. You can switch anytime.</string>
+    <string name="language_open_settings">Select language</string>
+    <string name="language_system_default">System default</string>
+
+    <string name="nodes_nearby_count">Nearby nodes (%1$d)</string>
+    <string name="nodes_composite_badge">Composite Score · Angel</string>
+    <string name="nodes_scanning_title">Scanning for AetherMesh nodes</string>
+    <string name="nodes_scanning_desc">Keep Bluetooth turned on. Only AetherMesh-compatible devices in BLE Coded or Wi-Fi Direct range appear here.</string>
+    <string name="nodes_radar_legend" formatted="false">Estimated RSSI range · Green ≥ 70% · Cyan ≥ 45% · Amber &lt; 45%</string>
+    <string name="metric_distance">Distance</string>
+    <string name="metric_hops">Hops</string>
+    <string name="chat_direct_action">1-to-1 Chat</string>
+    <string name="back_to_channel">Back to channel</string>
+    <string name="channels_section_desc">All channels use AES-128-GCM with a 2-byte ChannelHash header for blind relay without exposing keys.</string>
+    <string name="channels_new_btn">New Channel</string>
+    <string name="channels_scan_qr_btn">Scan QR</string>
+    <string name="status_standby">Standby</string>
 
     <string name="compass_no_fix">Waiting for local GPS fix</string>
     <string name="compass_bearing_format">Bearing: %1$d° · Heading: %2$d°</string>

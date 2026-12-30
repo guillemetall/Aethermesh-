@@ -82,7 +82,7 @@ fun ChannelsTabView(
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "Todos los canales usan AES-128-GCM con ChannelHash de 2 bytes en cabecera para retransmisión ciega sin exponer claves.",
+                        text = stringResource(R.string.channels_section_desc),
                         style = MaterialTheme.typography.bodySmall,
                         color = MeshTextSecondary
                     )
@@ -99,7 +99,7 @@ fun ChannelsTabView(
                         ) {
                             Icon(Icons.Rounded.Add, null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Nuevo Canal", fontWeight = FontWeight.Bold)
+                            Text(stringResource(R.string.channels_new_btn), fontWeight = FontWeight.Bold)
                         }
                         OutlinedButton(
                             onClick = onScanQrClick,
@@ -110,7 +110,7 @@ fun ChannelsTabView(
                         ) {
                             Icon(Icons.Rounded.QrCodeScanner, null, tint = MeshCyan, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Escanear QR", color = MeshCyan)
+                            Text(stringResource(R.string.channels_scan_qr_btn), color = MeshCyan)
                         }
                     }
                 }

@@ -27,7 +27,7 @@
     <string name="composer_placeholder">Mensaje cifrado al canal…</string>
     <string name="composer_placeholder_dm">Chat 1 a 1 + Voz/Imagen…</string>
     <string name="ptt_hold_label">Mantén voz (4.5s)</string>
-    <string name="ptt_recording_label">ADPCM · %1$ss / 4.5s</string>
+    <string name="ptt_recording_label">AMR 8kHz · %1$ss / 4.5s</string>
     <string name="send_gps_cd">Adjuntar ubicación GPS offline</string>
     <string name="send_image_cd">Enviar micro-imagen comprimida</string>
     <string name="send_message_cd">Enviar mensaje</string>
@@ -35,9 +35,9 @@
     <string name="voice_call_cd">Iniciar enlace Wi-Fi Direct</string>
     <string name="share_qr_cd">Mostrar código QR del canal</string>
 
-    <string name="empty_mesh_body">AetherMesh opera sin internet sobre BLE Coded PHY S8. Envía texto o GPS en canales, o selecciona un Peer para notas de voz ADPCM y micro-imágenes WEBP.</string>
+    <string name="empty_mesh_body">AetherMesh opera sin internet sobre BLE Coded PHY S8. Envía texto o GPS en canales, o selecciona un Peer para notas de voz AMR 8kHz y micro-imágenes WEBP.</string>
     <string name="empty_dm_title">Chat privado 1 a 1 · ECDH P-256</string>
-    <string name="empty_dm_body">Cifrado extremo a extremo con %1$s. Envía texto, GPS offline, notas de voz ADPCM (~500 B/s) o micro-imágenes WEBP (≤ 2.4 KB).</string>
+    <string name="empty_dm_body">Cifrado extremo a extremo con %1$s. Envía texto, GPS offline, notas de voz AMR 8kHz o micro-imágenes WEBP (≤ 2.4 KB).</string>
 
     <string name="media_picker_title">Enviar Imagen WEBP</string>
     <string name="media_picker_subtitle">Ajusta color, resolución y peso máx. para BLE Coded S8 (límite seguro: 4.6 KB / 31 frags).</string>
@@ -85,6 +85,7 @@
     <string name="telemetry_rotation">Próxima rotación de ID</string>
     <string name="telemetry_battery">Batería del nodo</string>
     <string name="telemetry_phy">Modo físico BLE</string>
+    <string name="telemetry_ble_power">Energía BLE</string>
     <string name="telemetry_rotate_now">Rotar ID ahora</string>
 
     <string name="security_section_title">Identidad y Clave AES-128</string>
@@ -94,7 +95,7 @@
 
     <string name="gps_card_title">Ubicación GPS offline</string>
     <string name="gps_open_map">Abrir coordenadas</string>
-    <string name="voice_clip_title">Nota ADPCM comprimida</string>
+    <string name="voice_clip_title">Nota de voz AMR 8 kHz</string>
     <string name="voice_playing">Reproduciendo…</string>
     <string name="voice_play">Reproducir</string>
     <string name="voice_stop">Detener</string>
@@ -129,8 +130,23 @@
     <string name="rom_open_settings">Abrir ajustes</string>
 
     <string name="language_section_title">Idioma / Language</string>
-    <string name="language_system_hint">AetherMesh soporta Español, English, Português, Français, Deutsch e Italiano.</string>
-    <string name="language_open_settings">Idioma de la app</string>
+    <string name="language_system_hint">Por defecto sigue el idioma de tu teléfono Android. Puedes cambiarlo en cualquier momento.</string>
+    <string name="language_open_settings">Seleccionar idioma</string>
+    <string name="language_system_default">Predeterminado del sistema</string>
+
+    <string name="nodes_nearby_count">Nodos cercanos (%1$d)</string>
+    <string name="nodes_composite_badge">Composite Score · Angel</string>
+    <string name="nodes_scanning_title">Buscando nodos AetherMesh</string>
+    <string name="nodes_scanning_desc">Mantén el Bluetooth encendido. Solo aparecen dispositivos con AetherMesh dentro del alcance BLE Coded o Wi-Fi Direct.</string>
+    <string name="nodes_radar_legend" formatted="false">Alcance estimado por RSSI · Verde ≥ 70% · Cian ≥ 45% · Ámbar &lt; 45%</string>
+    <string name="metric_distance">Distancia</string>
+    <string name="metric_hops">Saltos</string>
+    <string name="chat_direct_action">Chat 1 a 1</string>
+    <string name="back_to_channel">Volver al canal</string>
+    <string name="channels_section_desc">Todos los canales usan AES-128-GCM con ChannelHash de 2 bytes en cabecera para retransmisión ciega sin exponer claves.</string>
+    <string name="channels_new_btn">Nuevo Canal</string>
+    <string name="channels_scan_qr_btn">Escanear QR</string>
+    <string name="status_standby">En espera</string>
 
     <string name="compass_no_fix">Sin señal GPS local aún</string>
     <string name="compass_bearing_format">Rumbo al punto: %1$d° · Tu norte: %2$d°</string>

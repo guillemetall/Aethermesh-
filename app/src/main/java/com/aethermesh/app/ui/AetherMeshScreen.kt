@@ -217,7 +217,7 @@ fun AetherMeshScreen(
                                     )
                                 }
                                 TextButton(onClick = { viewModel.selectPeer(null) }) {
-                                    Text("Volver al canal", color = MeshCyan)
+                                    Text(stringResource(R.string.back_to_channel), color = MeshCyan)
                                 }
                             }
                         }

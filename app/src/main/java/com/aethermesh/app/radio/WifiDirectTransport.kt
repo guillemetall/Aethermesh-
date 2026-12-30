@@ -70,7 +70,21 @@ class WifiDirectTransport(
             when (intent?.action) {
                 WifiP2pManager.WIFI_P2P_STATE_CHANGED_ACTION -> {
                     val state = intent.getIntExtra(WifiP2pManager.EXTRA_WIFI_STATE, -1)
-                    _isActive.value = (state == WifiP2pManager.WIFI_P2P_STATE_ENABLED)
+                    val enabled = (state == WifiP2pManager.WIFI_P2P_STATE_ENABLED)
+                    _isActive.value = enabled
+                    if (enabled && hasPermissions()) {
+                        manager?.let { mgr ->
+                            channel?.let { ch ->
+                                runCatching { mgr.discoverPeers(ch, null) }
+                                runCatching { mgr.requestConnectionInfo(ch) { info -> handleConnectionInfo(info) } }
+                            }
+                        }
+                        startTcpServer()
+                    } else if (!enabled) {
+                        groupOwnerAddress = null
+                        isGroupOwner = false
+                        _connectedPeerName.value = null
+                    }
                 }
                 WifiP2pManager.WIFI_P2P_PEERS_CHANGED_ACTION -> {
                     if (hasPermissions()) {
@@ -119,6 +133,7 @@ class WifiDirectTransport(
                 override fun onSuccess() { _isActive.value = true }
                 override fun onFailure(reason: Int) { Log.w(TAG, "discoverPeers err=$reason") }
             })
+            mgr.requestConnectionInfo(channel) { info -> handleConnectionInfo(info) }
             startTcpServer()
         }
     }

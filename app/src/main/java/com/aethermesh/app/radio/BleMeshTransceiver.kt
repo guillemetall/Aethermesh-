@@ -16,7 +16,10 @@ import android.bluetooth.le.ScanCallback
 import android.bluetooth.le.ScanFilter
 import android.bluetooth.le.ScanResult
 import android.bluetooth.le.ScanSettings
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.os.Build
 import android.util.Log
@@ -33,8 +36,86 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import java.nio.ByteBuffer
+import java.security.SecureRandom
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
+
+/**
+ * Pure-Kotlin BLE chunk fragmenter & MAC-independent reassembler.
+ * Keying by (tag, totalParts) instead of BLE MAC avoids packet drops when Android
+ * rotates Resolvable Private Addresses (RPA) mid-burst on Legacy 20-byte links.
+ */
+class BleChunkAssembler(
+    private val reassemblyTimeoutMs: Long = 10_000L
+) {
+    companion object {
+        const val FRAG_MAGIC: Byte = 0xA7.toByte()
+        const val FRAG_HEADER_SIZE = 5
+    }
+
+    private data class ReassemblyBuffer(
+        val totalParts: Int,
+        val createdAtMs: Long,
+        val parts: ConcurrentHashMap<Int, ByteArray> = ConcurrentHashMap()
+    )
+
+    private val tagCounter = AtomicInteger((SecureRandom().nextInt(0xFFFE) + 1))
+    private val reassemblyMap = ConcurrentHashMap<Long, ReassemblyBuffer>()
+
+    fun fragmentPacket(packet: ByteArray, maxChunkPayload: Int): List<ByteArray> {
+        val tag = ((tagCounter.getAndIncrement() - 1) % 0xFFFF) + 1
+        val totalParts = ((packet.size + maxChunkPayload - 1) / maxChunkPayload).coerceIn(1, 255)
+        return List(totalParts) { i ->
+            val start = i * maxChunkPayload
+            val end = (start + maxChunkPayload).coerceAtMost(packet.size)
+            val sliceLen = end - start
+            ByteBuffer.allocate(FRAG_HEADER_SIZE + sliceLen)
+                .put(FRAG_MAGIC)
+                .putShort(tag.toShort())
+                .put(i.toByte())
+                .put(totalParts.toByte())
+                .put(packet, start, sliceLen)
+                .array()
+        }
+    }
+
+    fun onChunkReceived(data: ByteArray, nowMs: Long = System.currentTimeMillis()): ByteArray? {
+        if (data.size <= FRAG_HEADER_SIZE || data[0] != FRAG_MAGIC) return null
+        val buf = ByteBuffer.wrap(data)
+        buf.get()
+        val tag = buf.short.toInt() and 0xFFFF
+        val idx = buf.get().toInt() and 0xFF
+        val total = buf.get().toInt() and 0xFF
+        if (total <= 0 || idx >= total) return null
+
+        val payload = ByteArray(data.size - FRAG_HEADER_SIZE)
+        System.arraycopy(data, FRAG_HEADER_SIZE, payload, 0, payload.size)
+
+        if (total == 1) return payload
+
+        val key = (tag.toLong() shl 8) or total.toLong()
+        reassemblyMap.entries.removeIf { nowMs - it.value.createdAtMs > reassemblyTimeoutMs }
+        val reassembly = reassemblyMap.getOrPut(key) { ReassemblyBuffer(total, nowMs) }
+        reassembly.parts[idx] = payload
+        if (reassembly.parts.size == reassembly.totalParts) {
+            reassemblyMap.remove(key)
+            val totalLen = (0 until reassembly.totalParts).sumOf { reassembly.parts[it]?.size ?: 0 }
+            val assembled = ByteArray(totalLen)
+            var offset = 0
+            for (i in 0 until reassembly.totalParts) {
+                val part = reassembly.parts[i] ?: return null
+                System.arraycopy(part, 0, assembled, offset, part.size)
+                offset += part.size
+            }
+            return assembled
+        }
+        return null
+    }
+
+    fun clear() {
+        reassemblyMap.clear()
+    }
+}
 
 class BleMeshTransceiver(
     private val context: Context,
@@ -44,8 +125,7 @@ class BleMeshTransceiver(
     companion object {
         private const val TAG = "BleMeshTransceiver"
         const val MANUFACTURER_ID = 0xFFFF
-        private const val FRAG_MAGIC: Byte = 0xA7.toByte()
-        private const val FRAG_HEADER_SIZE = 5
+        private const val FRAG_MAGIC: Byte = BleChunkAssembler.FRAG_MAGIC
         private const val MAX_EXT_CHUNK_BYTES = 180
         private const val MAX_LEGACY_CHUNK_BYTES = 20
         private const val EXT_PACING_MS = 140L
@@ -54,12 +134,6 @@ class BleMeshTransceiver(
         private const val LEGACY_PACING_LOW_POWER_MS = 190L
         private const val REASSEMBLY_TIMEOUT_MS = 10_000L
     }
-
-    private data class ReassemblyBuffer(
-        val totalParts: Int,
-        val createdAtMs: Long,
-        val parts: ConcurrentHashMap<Int, ByteArray> = ConcurrentHashMap()
-    )
 
     private val bluetoothManager = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
     private val bluetoothAdapter: BluetoothAdapter? get() = bluetoothManager?.adapter
@@ -90,10 +164,29 @@ class BleMeshTransceiver(
     private var activeAdvertisingSet: AdvertisingSet? = null
     private var isLegacyAdvertising = false
     private var isScanning = false
-    private val fragTagCounter = AtomicInteger(1)
-    private val reassemblyMap = ConcurrentHashMap<String, ReassemblyBuffer>()
+    private var receiverRegistered = false
+    private var lastInitialPayload: ByteArray = ByteArray(0)
+    private val chunkAssembler = BleChunkAssembler(REASSEMBLY_TIMEOUT_MS)
     private val txQueue = Channel<ByteArray>(capacity = 128)
     private var txPumpJob: Job? = null
+
+    private val bluetoothStateReceiver = object : BroadcastReceiver() {
+        override fun onReceive(ctx: Context?, intent: Intent?) {
+            if (intent?.action != BluetoothAdapter.ACTION_STATE_CHANGED) return
+            val state = intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR)
+            when (state) {
+                BluetoothAdapter.STATE_ON -> start(lastInitialPayload)
+                BluetoothAdapter.STATE_TURNING_OFF, BluetoothAdapter.STATE_OFF -> {
+                    activeAdvertisingSet = null
+                    isLegacyAdvertising = false
+                    isScanning = false
+                    _isActive.value = false
+                    _phyMode.value = BlePhyMode.INACTIVE
+                    _statusText.value = "Bluetooth apagado"
+                }
+            }
+        }
+    }
 
     private val advertisingSetCallback = object : AdvertisingSetCallback() {
         override fun onAdvertisingSetStarted(advertisingSet: AdvertisingSet?, txPower: Int, status: Int) {
@@ -150,17 +243,44 @@ class BleMeshTransceiver(
         return perms.all { ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED }
     }
 
+    private fun ensureBluetoothReceiverRegistered() {
+        if (receiverRegistered) return
+        runCatching {
+            val filter = IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                context.registerReceiver(bluetoothStateReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                context.registerReceiver(bluetoothStateReceiver, filter)
+            }
+            receiverRegistered = true
+        }
+    }
+
     fun start(initialPayload: ByteArray = ByteArray(0)) {
+        if (initialPayload.isNotEmpty()) {
+            lastInitialPayload = initialPayload
+        }
+        ensureBluetoothReceiverRegistered()
+
         val adapter = bluetoothAdapter ?: run {
+            _isActive.value = false
+            _phyMode.value = BlePhyMode.INACTIVE
             _statusText.value = "Sin adaptador BLE"
             return
         }
         if (!hasBlePermissions()) {
+            _isActive.value = false
+            _phyMode.value = BlePhyMode.INACTIVE
             _statusText.value = "Permisos BLE pendientes"
             return
         }
         if (!adapter.isEnabled) {
+            _isActive.value = false
+            _phyMode.value = BlePhyMode.INACTIVE
             _statusText.value = "Bluetooth apagado"
+            return
+        }
+        if (_isActive.value && isScanning && (activeAdvertisingSet != null || isLegacyAdvertising)) {
             return
         }
 
@@ -172,9 +292,9 @@ class BleMeshTransceiver(
         startScanning()
         startTxPump()
         if (extOk) {
-            startAdvertisingInternal(useCodedS8 = codedOk, allowLegacyFallback = true, initialData = initialPayload)
+            startAdvertisingInternal(useCodedS8 = codedOk, allowLegacyFallback = true, initialData = lastInitialPayload)
         } else {
-            startLegacyAdvertising(initialPayload)
+            startLegacyAdvertising(lastInitialPayload)
         }
     }
 
@@ -321,8 +441,13 @@ class BleMeshTransceiver(
         val adv = advertiser ?: return
         runCatching {
             adv.stopAdvertising(legacyAdvertiseCallback)
+            val advMode = if (_lowPowerMode.value) {
+                AdvertiseSettings.ADVERTISE_MODE_BALANCED
+            } else {
+                AdvertiseSettings.ADVERTISE_MODE_LOW_LATENCY
+            }
             val settings = AdvertiseSettings.Builder()
-                .setAdvertiseMode(AdvertiseSettings.ADVERTISE_MODE_LOW_LATENCY)
+                .setAdvertiseMode(advMode)
                 .setTxPowerLevel(AdvertiseSettings.ADVERTISE_TX_POWER_HIGH)
                 .setConnectable(false)
                 .build()
@@ -337,25 +462,8 @@ class BleMeshTransceiver(
     fun broadcastPacket(rawPacket: ByteArray) {
         if (!hasBlePermissions() || !_isActive.value) return
         val maxChunk = if (activeAdvertisingSet != null) MAX_EXT_CHUNK_BYTES else if (isLegacyAdvertising) MAX_LEGACY_CHUNK_BYTES else return
-        fragmentPacket(rawPacket, maxChunk).forEach { chunk ->
+        chunkAssembler.fragmentPacket(rawPacket, maxChunk).forEach { chunk ->
             txQueue.trySend(chunk)
-        }
-    }
-
-    private fun fragmentPacket(packet: ByteArray, maxChunkPayload: Int): List<ByteArray> {
-        val tag = fragTagCounter.getAndIncrement() and 0xFFFF
-        val totalParts = ((packet.size + maxChunkPayload - 1) / maxChunkPayload).coerceIn(1, 255)
-        return List(totalParts) { i ->
-            val start = i * maxChunkPayload
-            val end = (start + maxChunkPayload).coerceAtMost(packet.size)
-            val sliceLen = end - start
-            ByteBuffer.allocate(FRAG_HEADER_SIZE + sliceLen)
-                .put(FRAG_MAGIC)
-                .putShort(tag.toShort())
-                .put(i.toByte())
-                .put(totalParts.toByte())
-                .put(packet, start, sliceLen)
-                .array()
         }
     }
 
@@ -370,40 +478,9 @@ class BleMeshTransceiver(
     @SuppressLint("MissingPermission")
     private fun handleScanResult(result: ScanResult) {
         val data = result.scanRecord?.getManufacturerSpecificData(MANUFACTURER_ID) ?: return
-        if (data.size <= FRAG_HEADER_SIZE || data[0] != FRAG_MAGIC) return
+        val assembled = chunkAssembler.onChunkReceived(data) ?: return
         val address = runCatching { result.device?.address }.getOrNull()
-        val buf = ByteBuffer.wrap(data)
-        buf.get()
-        val tag = buf.short.toInt() and 0xFFFF
-        val idx = buf.get().toInt() and 0xFF
-        val total = buf.get().toInt() and 0xFF
-        if (total <= 0 || idx >= total) return
-
-        val payload = ByteArray(data.size - FRAG_HEADER_SIZE)
-        System.arraycopy(data, FRAG_HEADER_SIZE, payload, 0, payload.size)
-
-        if (total == 1) {
-            onPacketBytesReceived(payload, result.rssi, address)
-            return
-        }
-
-        val key = "${address ?: "anon"}:$tag"
-        val now = System.currentTimeMillis()
-        reassemblyMap.entries.removeIf { now - it.value.createdAtMs > REASSEMBLY_TIMEOUT_MS }
-        val reassembly = reassemblyMap.getOrPut(key) { ReassemblyBuffer(total, now) }
-        reassembly.parts[idx] = payload
-        if (reassembly.parts.size == reassembly.totalParts) {
-            reassemblyMap.remove(key)
-            val totalLen = (0 until reassembly.totalParts).sumOf { reassembly.parts[it]?.size ?: 0 }
-            val assembled = ByteArray(totalLen)
-            var offset = 0
-            for (i in 0 until reassembly.totalParts) {
-                val part = reassembly.parts[i] ?: return
-                System.arraycopy(part, 0, assembled, offset, part.size)
-                offset += part.size
-            }
-            onPacketBytesReceived(assembled, result.rssi, address)
-        }
+        onPacketBytesReceived(assembled, result.rssi, address)
     }
 
     @SuppressLint("MissingPermission")
@@ -411,6 +488,7 @@ class BleMeshTransceiver(
         txPumpJob?.cancel()
         txPumpJob = null
         while (txQueue.tryReceive().isSuccess) { /* drain stale frames */ }
+        chunkAssembler.clear()
         runCatching {
             if (hasBlePermissions()) {
                 activeAdvertisingSet?.let { advertiser?.stopAdvertisingSet(advertisingSetCallback) }
@@ -421,6 +499,10 @@ class BleMeshTransceiver(
         activeAdvertisingSet = null
         isLegacyAdvertising = false
         isScanning = false
+        if (receiverRegistered) {
+            runCatching { context.unregisterReceiver(bluetoothStateReceiver) }
+            receiverRegistered = false
+        }
         _isActive.value = false
         _phyMode.value = BlePhyMode.INACTIVE
         _statusText.value = "BLE detenido"
