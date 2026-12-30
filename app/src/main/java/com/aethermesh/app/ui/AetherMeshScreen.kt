@@ -48,9 +48,13 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -66,10 +70,15 @@ import com.aethermesh.app.ui.components.EmptyRadarState
 import com.aethermesh.app.ui.components.MediaPickerDialog
 import com.aethermesh.app.ui.components.MessageItem
 import com.aethermesh.app.ui.components.MicroImagePreviewDialog
+import com.aethermesh.app.ui.components.MiniGuideDialog
 import com.aethermesh.app.ui.components.NetworkTabView
 import com.aethermesh.app.ui.components.NodesTabView
 import com.aethermesh.app.ui.components.OfflineCompassDialog
+import com.aethermesh.app.ui.components.StartupSplashOverlay
+import com.aethermesh.app.ui.components.TechnicalGuideScreen
+import com.aethermesh.app.util.PowerAndRomHelper
 import com.example.R
+import kotlinx.coroutines.delay
 import com.example.ui.theme.MeshAmber
 import com.example.ui.theme.MeshAmberContainer
 import com.example.ui.theme.MeshBorder
@@ -97,13 +106,28 @@ fun AetherMeshScreen(
     onStopMeshService: () -> Unit = {}
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
     val listState = rememberLazyListState()
     val visibleMessages = state.visibleMessages
 
-    // Navigate back from secondary tabs to Chat tab
-    BackHandler(enabled = state.selectedTab != AetherTab.CHAT) {
+    var showStartupSplash by rememberSaveable { mutableStateOf(true) }
+    var showMiniGuide by rememberSaveable { mutableStateOf(false) }
+    var showTechnicalGuide by rememberSaveable { mutableStateOf(false) }
+
+    // Navigate back from secondary tabs to Chat tab (TechnicalGuideScreen handles its own BackHandler)
+    BackHandler(enabled = !showTechnicalGuide && state.selectedTab != AetherTab.CHAT) {
         viewModel.selectTab(AetherTab.CHAT)
+    }
+
+    LaunchedEffect(showStartupSplash) {
+        if (showStartupSplash) {
+            delay(1250L)
+            showStartupSplash = false
+            if (!PowerAndRomHelper.hasSeenMiniGuide(context)) {
+                showMiniGuide = true
+            }
+        }
     }
 
     LaunchedEffect(Unit) {
@@ -118,6 +142,7 @@ fun AetherMeshScreen(
         }
     }
 
+    Box(modifier = Modifier.fillMaxSize()) {
     Scaffold(
         containerColor = MeshVoid,
         snackbarHost = {
@@ -317,6 +342,8 @@ fun AetherMeshScreen(
                         onShowMessage = { viewModel.showToast(it) },
                         onRequestBackgroundLocation = onRequestBackgroundLocation,
                         onStopMeshService = onStopMeshService,
+                        onOpenTechnicalGuide = { showTechnicalGuide = true },
+                        onOpenMiniGuide = { showMiniGuide = true },
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -408,6 +435,30 @@ fun AetherMeshScreen(
             userLocation = state.compassUserLocation,
             onDismiss = { viewModel.dismissCompass() }
         )
+    }
+
+    if (showTechnicalGuide) {
+        TechnicalGuideScreen(onClose = { showTechnicalGuide = false })
+    }
+
+    if (showMiniGuide) {
+        MiniGuideDialog(
+            onDismiss = {
+                PowerAndRomHelper.markMiniGuideSeen(context)
+                showMiniGuide = false
+            }
+        )
+    }
+
+    StartupSplashOverlay(
+        visible = showStartupSplash,
+        onDismiss = {
+            showStartupSplash = false
+            if (!PowerAndRomHelper.hasSeenMiniGuide(context)) {
+                showMiniGuide = true
+            }
+        }
+    )
     }
 }
 

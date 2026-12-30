@@ -232,4 +232,46 @@
     <string name="bluetooth_off_body">Turn on the Bluetooth radio to discover nearby nodes and transmit across the AetherMesh network.</string>
     <string name="bluetooth_off_action">Turn on Bluetooth</string>
     <string name="bluetooth_still_off_toast">Bluetooth is still off. Tap Turn on Bluetooth whenever you are ready.</string>
+
+    <string name="splash_tagline">Tactical Mesh Network · 100% Offline</string>
+    <string name="splash_radio_badge">BLE Coded LR · Wi-Fi Direct · Local Encryption</string>
+
+    <string name="miniguide_badge">Quick Start · Offline</string>
+    <string name="miniguide_skip">Skip</string>
+    <string name="miniguide_prev">Back</string>
+    <string name="miniguide_next">Next</string>
+    <string name="miniguide_done">Start</string>
+    <string name="miniguide_step1_title">100% Off-Grid Mesh</string>
+    <string name="miniguide_step1_body">AetherMesh links nearby phones over Bluetooth Low Energy (Coded LR S8/S2 and 1M), Wi-Fi Direct, and Wi-Fi Aware with zero cell towers or servers.</string>
+    <string name="miniguide_step2_title">QR Channels &amp; 1-on-1 Chats</string>
+    <string name="miniguide_step2_body">Use Public for open broadcasts, create AES-128 private channels via QR code, or tap any peer for ECDH private chat with voice clips and micro-images.</string>
+    <string name="miniguide_step3_title">Blind Repeater &amp; Battery</string>
+    <string name="miniguide_step3_body">In Auto mode, your phone relays encrypted packets for others without reading them and automatically pauses bridging below 20% battery.</string>
+    <string name="miniguide_step4_title">SOS Beacon &amp; Web Portal</string>
+    <string name="miniguide_step4_body">The red SOS button broadcasts a Priority 0 alert with GPS and offline compass bearing. The Hotspot Web Portal lets guests join with an 8-char PIN.</string>
+
+    <string name="guide_card_title">Technical Guide, Best Uses &amp; License</string>
+    <string name="guide_card_desc">Complete offline manual covering radio architecture, routing, field best practices, credits, and GPL-3.0 license.</string>
+    <string name="guide_open_btn">Open Technical Guide</string>
+    <string name="guide_miniguide_btn">Quick Start</string>
+    <string name="guide_screen_title">Offline Guide &amp; Credits</string>
+    <string name="guide_filter_all">All</string>
+    <string name="guide_filter_tech">Technical</string>
+    <string name="guide_filter_tips">Best Uses</string>
+    <string name="guide_filter_credits">Credits &amp; License</string>
+
+    <string name="guide_tech_radio_title">1. Hybrid Radio Engine</string>
+    <string name="guide_tech_radio_body" formatted="false">• BLE Coded PHY (LR) &amp; 1M/Legacy fallback: Sends extended advertisements up to 180 bytes per fragment and filters on Manufacturer ID 0xFFFF. Controller firmware selects S8 (max range) or S2 internally.\n• Wi-Fi Direct (TCP :8988) &amp; Wi-Fi Aware (NAN): Activates for strong neighbors (RSSI &gt; -78 dBm and PDR &gt; 85%) for HD images up to 64 KB (640×480) and higher-rate voice.\n• Adaptive pacing: Spaces frames in dense meshes (+60 ms at ≥4 nodes, +120 ms at ≥8) and lowers duty cycle when screen is off or battery &lt; 30%.</string>
+    <string name="guide_tech_routing_title">2. Non-Flooding Mesh Routing</string>
+    <string name="guide_tech_routing_body">• 26-byte binary header: Carries packet type, TTL, 2-byte ChannelHash, ephemeral IDs, hops, battery, and checksum.\n• Storm suppression: 2048-entry LRU deduplication, inverse-RSSI relay delay with random jitter, and relay suppression when neighbors already forwarded.\n• Reliability: Cached RREQ/RREP routes (5 min), Token Bucket (10 frag/s) with Priority 0 SOS bypass, and 32-bit Selective ACK/NACK to retransmit only missing fragments.</string>
+    <string name="guide_tech_security_title">3. Encryption &amp; Local Privacy</string>
+    <string name="guide_tech_security_body">• Group channels: AES-128-GCM key and ChannelHash derived with SHA-256 from the channel passphrase.\n• 1-on-1 DMs: ECDH P-256 key exchange with automatic ephemeral ID rotation every 10 minutes (2-min grace window).\n• Integrity &amp; storage: Headers authenticated via GCM AAD, local secrets encrypted in AES-256-GCM vault (Android Keystore or private app key), zero cloud backup, and 8-char session PIN on the Web Portal.</string>
+    <string name="guide_tips_battery_title">4. Best Uses: Battery &amp; Range</string>
+    <string name="guide_tips_battery_body">• Keep Repeater in Auto mode unless running continuously on external power.\n• Grant Unrestricted Battery, Background Location, and OEM Autostart (HyperOS, OneUI, EMUI) so Android does not kill the radio service.\n• Over obstacles or long range, prefer short text messages, 4.5s voice clips, or B/W Eco images.</string>
+    <string name="guide_tips_field_title">5. Best Uses: Field Ops, QR &amp; SOS</string>
+    <string name="guide_tips_field_body">• Before heading off-grid, create private channels and pair devices by scanning QR codes in person.\n• Prefer 1-on-1 chats for voice clips and photos to avoid congesting shared channels.\n• Tap any GPS pin or SOS alert to open the offline tactical compass without downloaded maps.</string>
+    <string name="guide_credits_title">6. Project Credits</string>
+    <string name="guide_credits_body">AetherMesh is an off-grid decentralized tactical communication project.\n\nIncluded open-source components:\n• Kotlin, Kotlin Coroutines &amp; Jetpack Compose Material 3 (Apache 2.0)\n• AndroidX Core &amp; Lifecycle (Apache 2.0)\n• NanoHTTPD for the local Hotspot web portal (BSD-3-Clause)\n• ZXing Core for offline QR code generation and scanning (Apache 2.0)</string>
+    <string name="guide_license_title">7. GNU GPL v3.0 License</string>
+    <string name="guide_license_body">Copyright (C) 2026 AetherMesh contributors.\n\nThis program is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, version 3 (GPL-3.0) or any later version.\n\nIt is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. Always verify battery and radio range in real emergency use.</string>
 </resources>

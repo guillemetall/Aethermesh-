@@ -232,4 +232,46 @@
     <string name="bluetooth_off_body">Ligue o rádio Bluetooth para detectar nós próximos e transmitir pela malha AetherMesh.</string>
     <string name="bluetooth_off_action">Ligar Bluetooth</string>
     <string name="bluetooth_still_off_toast">O Bluetooth continua desligado. Toque em Ligar Bluetooth quando quiser.</string>
+
+    <string name="splash_tagline">Rede Mesh Tática · 100% Offline</string>
+    <string name="splash_radio_badge">BLE Coded LR · Wi-Fi Direct · Criptografia Local</string>
+
+    <string name="miniguide_badge">Guia Rápido · Offline</string>
+    <string name="miniguide_skip">Pular</string>
+    <string name="miniguide_prev">Anterior</string>
+    <string name="miniguide_next">Próximo</string>
+    <string name="miniguide_done">Começar</string>
+    <string name="miniguide_step1_title">Malha 100% sem internet</string>
+    <string name="miniguide_step1_body">O AetherMesh conecta celulares próximos por Bluetooth Low Energy (Coded LR S8/S2 e 1M), Wi-Fi Direct e Wi-Fi Aware sem torres ou servidores.</string>
+    <string name="miniguide_step2_title">Canais QR e Chats 1 a 1</string>
+    <string name="miniguide_step2_body">Use o canal Público para difusão aberta, crie canais privados AES-128 via QR ou toque em um nó para chat privado ECDH com voz e imagens.</string>
+    <string name="miniguide_step3_title">Repetidor cego e bateria</string>
+    <string name="miniguide_step3_body">No modo Automático, seu telefone retransmite pacotes cifrados sem lê-los e pausa o repasse se a bateria cair abaixo de 20%.</string>
+    <string name="miniguide_step4_title">Alerta SOS e Portal Web</string>
+    <string name="miniguide_step4_body">O botão SOS envia alerta Prioridade 0 com GPS e bússola offline. O Portal Web permite convidados no Hotspot usando o PIN de sessão.</string>
+
+    <string name="guide_card_title">Guia Técnico, Usos e Licença</string>
+    <string name="guide_card_desc">Manual offline completo sobre arquitetura de rádio, roteamento, boas práticas, créditos e licença GPL-3.0.</string>
+    <string name="guide_open_btn">Abrir Guia Técnico</string>
+    <string name="guide_miniguide_btn">Ver guia rápido</string>
+    <string name="guide_screen_title">Guia Offline e Créditos</string>
+    <string name="guide_filter_all">Tudo</string>
+    <string name="guide_filter_tech">Técnico</string>
+    <string name="guide_filter_tips">Melhores usos</string>
+    <string name="guide_filter_credits">Créditos e Licença</string>
+
+    <string name="guide_tech_radio_title">1. Motor de rádio híbrido</string>
+    <string name="guide_tech_radio_body" formatted="false">• BLE Coded PHY (LR) e fallback 1M/Legacy: Envia anúncios estendidos de até 180 bytes por fragmento e filtra pelo Manufacturer ID 0xFFFF.\n• Wi-Fi Direct (TCP :8988) e Wi-Fi Aware (NAN): Ativam para nós com boa sinalização (RSSI &gt; -78 dBm e PDR &gt; 85%) para fotos HD até 64 KB.\n• Pacing adaptativo: Espaça quadros em redes densas e economiza energia com tela desligada ou bateria &lt; 30%.</string>
+    <string name="guide_tech_routing_title">2. Roteamento sem inundação</string>
+    <string name="guide_tech_routing_body">• Cabeçalho binário de 26 bytes com TTL, ChannelHash, IDs efêmeros e checksum.\n• Supressão de tempestades: Deduplicação LRU (2048 entradas), atraso inverso ao RSSI + jitter e supressão de reenvio redundante.\n• Confiabilidade: Cache RREQ/RREP (5 min), Token Bucket com prioridade 0 para SOS e ACK/NACK seletivo de 32 bits.</string>
+    <string name="guide_tech_security_title">3. Criptografia e privacidade local</string>
+    <string name="guide_tech_security_body">• Canais: AES-128-GCM derivado com SHA-256. Chats 1 a 1: ECDH P-256 com rotação de ID a cada 10 minutos.\n• Integridade: Cabeçalhos autenticados com GCM AAD, armazenamento local em cofre AES-256-GCM sem backup na nuvem e PIN de sessão no Portal Web.</string>
+    <string name="guide_tips_battery_title">4. Melhores usos: Bateria e alcance</string>
+    <string name="guide_tips_battery_body">• Mantenha o repetidor em Automático, libere bateria sem restrições, localização em segundo plano e início automático OEM.\n• Em longa distância, prefira textos curtos, notas de voz ou imagens P&amp;B no perfil Eco.</string>
+    <string name="guide_tips_field_title">5. Melhores usos: Campo, QR e SOS</string>
+    <string name="guide_tips_field_body">• Crie canais privados e compartilhe o QR antes de sair sem sinal.\n• Toque em qualquer pino GPS ou SOS para abrir a bússola tática offline.</string>
+    <string name="guide_credits_title">6. Créditos do projeto</string>
+    <string name="guide_credits_body">AetherMesh é um projeto de comunicação tática descentralizada offline.\n\nBibliotecas open-source incluídas: Kotlin, Coroutines &amp; Jetpack Compose Material 3 (Apache 2.0), AndroidX (Apache 2.0), NanoHTTPD (BSD-3-Clause) e ZXing Core (Apache 2.0).</string>
+    <string name="guide_license_title">7. Licença GNU GPL v3.0</string>
+    <string name="guide_license_body">Copyright (C) 2026 AetherMesh contributors.\n\nEste programa é software livre licenciado sob a GNU General Public License versão 3 (GPL-3.0) ou posterior, distribuído SEM GARANTIAS.</string>
 </resources>

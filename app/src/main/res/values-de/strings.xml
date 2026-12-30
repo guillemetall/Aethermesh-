@@ -232,4 +232,46 @@
     <string name="bluetooth_off_body">Schalte das Bluetooth-Funkmodul ein, um nahe Knoten zu erkennen und über das AetherMesh-Netz zu senden.</string>
     <string name="bluetooth_off_action">Bluetooth einschalten</string>
     <string name="bluetooth_still_off_toast">Bluetooth ist noch aus. Tippe bei Bedarf auf Bluetooth einschalten.</string>
+
+    <string name="splash_tagline">Taktisches Mesh-Netz · 100 % Offline</string>
+    <string name="splash_radio_badge">BLE Coded LR · Wi-Fi Direct · Lokale Verschlüsselung</string>
+
+    <string name="miniguide_badge">Kurzanleitung · Offline</string>
+    <string name="miniguide_skip">Überspringen</string>
+    <string name="miniguide_prev">Zurück</string>
+    <string name="miniguide_next">Weiter</string>
+    <string name="miniguide_done">Starten</string>
+    <string name="miniguide_step1_title">100 % Mesh ohne Internet</string>
+    <string name="miniguide_step1_body">AetherMesh verbindet nahe Smartphones per Bluetooth Low Energy (Coded LR S8/S2 &amp; 1M), Wi-Fi Direct und Wi-Fi Aware ganz ohne Mobilfunkmast oder Server.</string>
+    <string name="miniguide_step2_title">QR-Kanäle &amp; 1-zu-1-Chats</string>
+    <string name="miniguide_step2_body">Nutze den öffentlichen Kanal für offenen Funk, erstelle per QR private AES-128-Kanäle oder tippe auf einen Knoten für verschlüsselte ECDH-Chats mit Sprache und Bildern.</string>
+    <string name="miniguide_step3_title">Blinder Repeater &amp; Akku-Schutz</string>
+    <string name="miniguide_step3_body">Im Automatik-Modus leitet dein Gerät fremde verschlüsselte Pakete weiter, ohne sie lesen zu können, und pausiert unter 20 % Akku.</string>
+    <string name="miniguide_step4_title">SOS-Alarm &amp; Web-Portal</string>
+    <string name="miniguide_step4_body">SOS sendet ein Priorität-0-Signal mit GPS-Koordinaten und Offline-Kompass. Über das Web-Portal können Gäste per Hotspot mit PIN chatten.</string>
+
+    <string name="guide_card_title">Technischer Leitfaden, Tipps &amp; Lizenz</string>
+    <string name="guide_card_desc">Vollständiges Offline-Handbuch zu Funkarchitektur, Routing, Best Practices, Credits und GPL-3.0-Lizenz.</string>
+    <string name="guide_open_btn">Technischen Leitfaden öffnen</string>
+    <string name="guide_miniguide_btn">Kurzanleitung ansehen</string>
+    <string name="guide_screen_title">Offline-Leitfaden &amp; Credits</string>
+    <string name="guide_filter_all">Alle</string>
+    <string name="guide_filter_tech">Technik</string>
+    <string name="guide_filter_tips">Best Practices</string>
+    <string name="guide_filter_credits">Credits &amp; Lizenz</string>
+
+    <string name="guide_tech_radio_title">1. Hybride Funk-Engine</string>
+    <string name="guide_tech_radio_body" formatted="false">• BLE Coded PHY (LR) &amp; 1M/Legacy-Fallback: Sendet Extended Advertising bis 180 Byte pro Fragment und scannt Hersteller-ID 0xFFFF. Der Controller wählt intern S8 (max. Reichweite) oder S2.\n• Wi-Fi Direct (TCP :8988) &amp; Wi-Fi Aware (NAN): Aktivieren sich für nahe Qualitätsknoten (RSSI &gt; -78 dBm, PDR &gt; 85 %) für HD-Fotos bis 64 KB (640×480) und Sprache.\n• Adaptives Pacing: Dehnt Sendeabstände (+60 ms ab 4 Knoten, +120 ms ab 8) und drosselt bei ausgeschaltetem Display oder unter 30 % Akku.</string>
+    <string name="guide_tech_routing_title">2. Routing ohne Broadcast-Stürme</string>
+    <string name="guide_tech_routing_body">• 26-Byte-Binärheader: Enthält Pakettyp, TTL, ChannelHash (2 B), ephemere IDs, Hops, Akkustand und Prüfsumme.\n• Sturm-Unterdrückung: LRU-Deduplizierungscache (2048 Einträge), RSSI-abhängige Verzögerung mit Jitter und Unterdrückung bei Nachbar-Relay.\n• Pfade &amp; Zuverlässigkeit: RREQ/RREP-Routencache (5 Min.), Token Bucket (10 Frag/s) mit SOS-Bypass Priorität 0 sowie 32-Bit-Selective-ACK/NACK.</string>
+    <string name="guide_tech_security_title">3. Verschlüsselung &amp; lokale Privatsphäre</string>
+    <string name="guide_tech_security_body">• Gruppenkanäle: AES-128-GCM-Schlüssel und ChannelHash per SHA-256 aus dem Passwort abgeleitet.\n• 1-zu-1-Chats: ECDH-P-256-Schlüsselaustausch mit automatischer Rotation der ephemeren ID alle 10 Minuten (2 Min. Kulanzfenster).\n• Lokaler Tresor: Header durch GCM-AAD geschützt, Schlüssel und Verlauf per AES-256-GCM gesichert (Android Keystore oder lokaler Schlüssel), keine Cloud, Web-Portal per 8-stelligem PIN geschützt.</string>
+    <string name="guide_tips_battery_title">4. Best Practices: Akku &amp; Reichweite</string>
+    <string name="guide_tips_battery_body">• Belasse den Repeater auf Automatik, außer du betreibst ein festes Relay mit Powerbank.\n• Erlaube uneingeschränkte Akkunutzung, Hintergrundstandort und Autostart unter HyperOS, OneUI oder EMUI.\n• Bei Hindernissen oder großer Distanz bevorzuge kurze Texte, 4,5s-Sprachnotizen oder S/W-Bilder im Eco-Preset.</string>
+    <string name="guide_tips_field_title">5. Best Practices: Einsatz, QR &amp; SOS</string>
+    <string name="guide_tips_field_body">• Erstelle private Kanäle vor dem Einsatz und teile den QR-Code persönlich.\n• Nutze 1-zu-1-Chats für Sprache und Fotos, um Gruppenkanäle nicht zu überlasten.\n• Tippe auf beliebige GPS-Pins oder SOS-Alarme, um den Offline-Taktikkompass ohne Kartenmaterial zu öffnen.</string>
+    <string name="guide_credits_title">6. Projekt-Credits</string>
+    <string name="guide_credits_body">AetherMesh ist eine dezentrale Offline-Lösung für taktische Kommunikation.\n\nEnthaltene Open-Source-Komponenten:\n• Kotlin, Kotlin Coroutines &amp; Jetpack Compose Material 3 (Apache 2.0)\n• AndroidX Core &amp; Lifecycle (Apache 2.0)\n• NanoHTTPD für das lokale Hotspot-Web-Portal (BSD-3-Clause)\n• ZXing Core für Offline-QR-Erzeugung und -Scan (Apache 2.0)</string>
+    <string name="guide_license_title">7. GNU GPL v3.0 Lizenz</string>
+    <string name="guide_license_body">Copyright (C) 2026 AetherMesh contributors.\n\nDieses Programm ist freie Software: Sie können es unter den Bedingungen der GNU General Public License (Version 3 oder neuer), veröffentlicht von der Free Software Foundation, weitergeben und/oder modifizieren.\n\nDie Bereitstellung erfolgt OHNE JEGLICHE GEWÄHRLEISTUNG. Prüfe im realen Notfall stets Akkustand und physische Funkreichweite.</string>
 </resources>

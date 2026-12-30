@@ -268,4 +268,19 @@ object PowerAndRomHelper {
             ErrorLogStore.recordWarn("ExternalLink", "Failed opening HTTPS link", err)
         }.getOrDefault(false)
     }
+
+    private const val PREFS_ONBOARDING = "aethermesh_onboarding_prefs"
+    private const val KEY_MINIGUIDE_SEEN = "miniguide_seen_v1"
+
+    fun hasSeenMiniGuide(context: Context): Boolean {
+        return context.getSharedPreferences(PREFS_ONBOARDING, Context.MODE_PRIVATE)
+            .getBoolean(KEY_MINIGUIDE_SEEN, false)
+    }
+
+    fun markMiniGuideSeen(context: Context) {
+        context.getSharedPreferences(PREFS_ONBOARDING, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_MINIGUIDE_SEEN, true)
+            .apply()
+    }
 }

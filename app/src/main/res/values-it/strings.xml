@@ -232,4 +232,46 @@
     <string name="bluetooth_off_body">Attiva la radio Bluetooth per rilevare i nodi vicini e trasmettere sulla rete AetherMesh.</string>
     <string name="bluetooth_off_action">Attiva Bluetooth</string>
     <string name="bluetooth_still_off_toast">Il Bluetooth è ancora spento. Tocca Attiva Bluetooth quando vuoi.</string>
+
+    <string name="splash_tagline">Rete Mesh Tattica · 100% Offline</string>
+    <string name="splash_radio_badge">BLE Coded LR · Wi-Fi Direct · Crittografia Locale</string>
+
+    <string name="miniguide_badge">Miniguida rapida · Offline</string>
+    <string name="miniguide_skip">Salta</string>
+    <string name="miniguide_prev">Indietro</string>
+    <string name="miniguide_next">Avanti</string>
+    <string name="miniguide_done">Inizia</string>
+    <string name="miniguide_step1_title">Mesh 100% senza internet</string>
+    <string name="miniguide_step1_body">AetherMesh collega i telefoni vicini tramite Bluetooth Low Energy (Coded LR S8/S2 e 1M), Wi-Fi Direct e Wi-Fi Aware senza antenne né server.</string>
+    <string name="miniguide_step2_title">Canali QR e Chat 1 a 1</string>
+    <string name="miniguide_step2_body">Usa il canale Pubblico per trasmissioni aperte, crea canali privati AES-128 condividendo il QR o tocca un nodo per chat private ECDH con voce e immagini.</string>
+    <string name="miniguide_step3_title">Ripetitore cieco e batteria</string>
+    <string name="miniguide_step3_body">In modalità Automatica il telefono inoltra i pacchetti cifrati altrui senza poterli leggere e mette in pausa il ponte sotto il 20% di batteria.</string>
+    <string name="miniguide_step4_title">Allerta SOS e Portale Web</string>
+    <string name="miniguide_step4_body">Il tasto SOS invia un beacon Priorità 0 con coordinate GPS e bussola offline. Il Portale Web consente agli ospiti di chattare via Hotspot con il PIN.</string>
+
+    <string name="guide_card_title">Guida Tecnica, Usi e Licenza</string>
+    <string name="guide_card_desc">Manuale offline completo su architettura radio, routing, buone pratiche, crediti e licenza GPL-3.0.</string>
+    <string name="guide_open_btn">Apri Guida Tecnica</string>
+    <string name="guide_miniguide_btn">Vedi miniguida</string>
+    <string name="guide_screen_title">Guida Offline e Crediti</string>
+    <string name="guide_filter_all">Tutto</string>
+    <string name="guide_filter_tech">Tecnica</string>
+    <string name="guide_filter_tips">Migliori usi</string>
+    <string name="guide_filter_credits">Crediti e Licenza</string>
+
+    <string name="guide_tech_radio_title">1. Motore radio ibrido</string>
+    <string name="guide_tech_radio_body" formatted="false">• BLE Coded PHY (LR) e fallback 1M/Legacy: Trasmette annunci estesi fino a 180 byte per frammento e scansiona ID produttore 0xFFFF. Il controller seleziona S8 (massima portata) o S2.\n• Wi-Fi Direct (TCP :8988) e Wi-Fi Aware (NAN): Si attivano per nodi vicini ad alta qualità (RSSI &gt; -78 dBm e PDR &gt; 85%) per foto HD fino a 64 KB (640×480) e audio.\n• Pacing adattivo: Distanzia le trasmissioni (+60 ms con ≥4 nodi, +120 ms con ≥8) e riduce i cicli a schermo spento o sotto il 30% di batteria.</string>
+    <string name="guide_tech_routing_title">2. Routing senza tempeste</string>
+    <string name="guide_tech_routing_body">• Intestazione binaria da 26 byte: Include tipo, TTL, ChannelHash (2 B), ID effimeri, salti, batteria e checksum.\n• Controllo congestioni: Cache LRU di deduplicazione (2048 voci), ritardo inverso all’RSSI con jitter casuale e soppressione se un vicino ha già ritrasmesso.\n• Percorsi e affidabilità: RREQ/RREP in cache (5 min), Token Bucket (10 fram/s) con bypass Priorità 0 per SOS e ACK/NACK selettivo a 32 bit.</string>
+    <string name="guide_tech_security_title">3. Crittografia e privacy locale</string>
+    <string name="guide_tech_security_body">• Canali di gruppo: Chiave AES-128-GCM e ChannelHash derivati con SHA-256 dalla password.\n• Chat 1 a 1: Scambio chiavi ECDH P-256 con rotazione automatica dell’ID effimero ogni 10 minuti (finestra di grazia 2 min).\n• Archivio locale: Intestazioni autenticate GCM AAD, chiavi e cronologia protette in cassaforte AES-256-GCM (Android Keystore o chiave locale), zero cloud e Portale Web con PIN a 8 caratteri.</string>
+    <string name="guide_tips_battery_title">4. Migliori usi: Batteria e copertura</string>
+    <string name="guide_tips_battery_body">• Lascia il ripetitore su Automatico salvo necessità di ponte fisso con alimentazione esterna.\n• Concedi Batteria senza restrizioni, Posizione in background e Avvio automatico su HyperOS, OneUI o EMUI.\n• Con ostacoli o lunghe distanze privilegia testi brevi, note vocali da 4,5s o immagini B/N in preset Eco.</string>
+    <string name="guide_tips_field_title">5. Migliori usi: Campo, QR e SOS</string>
+    <string name="guide_tips_field_body">• Prima di uscire senza segnale crea i canali privati e condividi il QR di persona.\n• Usa le chat 1 a 1 per voce e foto così da non saturare il canale di gruppo.\n• Tocca qualsiasi pin GPS o allerta SOS per aprire la bussola tattica offline senza mappe scaricate.</string>
+    <string name="guide_credits_title">6. Crediti del progetto</string>
+    <string name="guide_credits_body">AetherMesh è un progetto di comunicazione tattica decentralizzata offline.\n\nComponenti open source inclusi:\n• Kotlin, Kotlin Coroutines e Jetpack Compose Material 3 (Apache 2.0)\n• AndroidX Core e Lifecycle (Apache 2.0)\n• NanoHTTPD per il portale web locale su Hotspot (BSD-3-Clause)\n• ZXing Core per generazione e lettura offline dei QR (Apache 2.0)</string>
+    <string name="guide_license_title">7. Licenza GNU GPL v3.0</string>
+    <string name="guide_license_body">Copyright (C) 2026 AetherMesh contributors.\n\nQuesto programma è software libero: puoi ridistribuirlo e/o modificarlo secondo i termini della GNU General Public License pubblicata dalla Free Software Foundation, versione 3 (GPL-3.0) o successiva.\n\nÈ distribuito SENZA ALCUNA GARANZIA. In emergenze reali verifica sempre batteria e copertura fisica del dispositivo.</string>
 </resources>

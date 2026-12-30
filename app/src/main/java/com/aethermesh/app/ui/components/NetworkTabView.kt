@@ -110,6 +110,8 @@ fun NetworkTabView(
     onShowMessage: (String) -> Unit = {},
     onRequestBackgroundLocation: () -> Unit = {},
     onStopMeshService: () -> Unit = {},
+    onOpenTechnicalGuide: () -> Unit = {},
+    onOpenMiniGuide: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -720,6 +722,13 @@ fun NetworkTabView(
         // 4. DIAGNOSTICS, UPDATES & SUPPORT
         item(key = "section_support") {
             NetworkSectionHeader(stringResource(R.string.network_group_support))
+        }
+
+        item(key = "guide_entry_card") {
+            GuideEntryCard(
+                onOpenTechnicalGuide = onOpenTechnicalGuide,
+                onOpenMiniGuide = onOpenMiniGuide
+            )
         }
 
         item(key = "error_log_card") {

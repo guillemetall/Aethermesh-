@@ -232,4 +232,46 @@
     <string name="bluetooth_off_body">Activez la radio Bluetooth pour détecter les nœuds proches et transmettre sur le réseau AetherMesh.</string>
     <string name="bluetooth_off_action">Activer le Bluetooth</string>
     <string name="bluetooth_still_off_toast">Le Bluetooth reste désactivé. Appuyez sur Activer le Bluetooth à tout moment.</string>
+
+    <string name="splash_tagline">Réseau Mesh Tactique · 100 % Hors Ligne</string>
+    <string name="splash_radio_badge">BLE Coded LR · Wi-Fi Direct · Chiffrement Local</string>
+
+    <string name="miniguide_badge">Mini-guide rapide · Hors ligne</string>
+    <string name="miniguide_skip">Passer</string>
+    <string name="miniguide_prev">Précédent</string>
+    <string name="miniguide_next">Suivant</string>
+    <string name="miniguide_done">Commencer</string>
+    <string name="miniguide_step1_title">Maillage 100 % sans internet</string>
+    <string name="miniguide_step1_body">AetherMesh relie les téléphones proches via Bluetooth Low Energy (Coded LR S8/S2 et 1M), Wi-Fi Direct et Wi-Fi Aware sans antenne relais ni serveur.</string>
+    <string name="miniguide_step2_title">Canaux QR et Chats 1 à 1</string>
+    <string name="miniguide_step2_body">Utilisez le canal Public pour la diffusion ouverte, créez des canaux privés chiffrés AES-128 par QR, ou touchez un nœud pour un chat privé ECDH avec voix et images.</string>
+    <string name="miniguide_step3_title">Répéteur aveugle et autonomie</string>
+    <string name="miniguide_step3_body">En mode Automatique, votre téléphone relaie les paquets chiffrés des autres sans pouvoir les lire et met le pont en pause sous 20 % de batterie.</string>
+    <string name="miniguide_step4_title">Alerte SOS et Portail Web</string>
+    <string name="miniguide_step4_body">Le bouton SOS envoie une balise Priorité 0 avec vos coordonnées GPS et boussole hors ligne. Le Portail Web permet aux invités de discuter par Hotspot avec le code PIN.</string>
+
+    <string name="guide_card_title">Guide Technique, Usages et Licence</string>
+    <string name="guide_card_desc">Manuel hors ligne complet : architecture radio, routage, bonnes pratiques, crédits et licence GPL-3.0.</string>
+    <string name="guide_open_btn">Ouvrir le Guide Technique</string>
+    <string name="guide_miniguide_btn">Voir le mini-guide</string>
+    <string name="guide_screen_title">Guide Hors Ligne et Crédits</string>
+    <string name="guide_filter_all">Tout</string>
+    <string name="guide_filter_tech">Technique</string>
+    <string name="guide_filter_tips">Meilleurs usages</string>
+    <string name="guide_filter_credits">Crédits &amp; Licence</string>
+
+    <string name="guide_tech_radio_title">1. Moteur radio hybride</string>
+    <string name="guide_tech_radio_body" formatted="false">• BLE Coded PHY (LR) et repli 1M/Legacy : Émet des annonces étendues jusqu’à 180 octets par fragment et scanne l’ID fabricant 0xFFFF. Le contrôleur choisit S8 (portée max) ou S2 selon le lien.\n• Wi-Fi Direct (TCP :8988) et Wi-Fi Aware (NAN) : Activés pour les nœuds proches de haute qualité (RSSI &gt; -78 dBm et PDR &gt; 85 %) pour envoyer des photos HD jusqu’à 64 Ko (640×480) et de la voix.\n• Pacing adaptatif : Espace les envois (+60 ms à ≥4 nœuds, +120 ms à ≥8) et réduit le cycle écran éteint ou sous 30 % de batterie.</string>
+    <string name="guide_tech_routing_title">2. Routage sans inondation</string>
+    <string name="guide_tech_routing_body">• En-tête binaire de 26 octets : Type, TTL, ChannelHash (2 o), IDs éphémères, sauts, batterie et somme de contrôle.\n• Anti-tempête : Cache LRU de déduplication (2048 entrées), délai inverse au RSSI avec gigue aléatoire et suppression si un voisin a déjà relayé.\n• Routes et fiabilité : Découverte RREQ/RREP en cache (5 min), Token Bucket (10 frag/s) avec priorité SOS 0, et ACK/NACK sélectif sur 32 bits.</string>
+    <string name="guide_tech_security_title">3. Chiffrement et confidentialité locale</string>
+    <string name="guide_tech_security_body">• Canaux de groupe : Clé AES-128-GCM et ChannelHash dérivés par SHA-256 du mot de passe.\n• Chats 1 à 1 : Échange de clés ECDH P-256 avec rotation automatique d’ID éphémère toutes les 10 minutes (grâce de 2 min).\n• Coffre local : En-têtes authentifiés GCM AAD, clés et historique chiffrés en AES-256-GCM (Android Keystore ou clé privée locale), zéro cloud et Portail Web protégé par PIN à 8 caractères.</string>
+    <string name="guide_tips_battery_title">4. Meilleurs usages : Batterie et portée</string>
+    <string name="guide_tips_battery_body">• Gardez le répéteur en mode Automatique sauf besoin de relais continu sur secteur.\n• Accordez Batterie sans restriction, Localisation en arrière-plan et Démarrage automatique sur HyperOS, OneUI ou EMUI.\n• En zone dense ou longue distance, privilégiez les messages courts, notes vocales de 4,5s ou images N&amp;B en mode Éco.</string>
+    <string name="guide_tips_field_title">5. Meilleurs usages : Terrain, QR et SOS</string>
+    <string name="guide_tips_field_body">• Avant de partir hors réseau, créez vos canaux privés et partagez le QR en personne.\n• Utilisez les chats 1 à 1 pour la voix et les photos afin de ne pas saturer le canal de groupe.\n• Touchez toute coordonnée GPS ou alerte SOS pour ouvrir la boussole tactique hors ligne sans carte téléchargée.</string>
+    <string name="guide_credits_title">6. Crédits du projet</string>
+    <string name="guide_credits_body">AetherMesh est une solution décentralisée de communication tactique hors ligne.\n\nComposants open source inclus :\n• Kotlin, Kotlin Coroutines et Jetpack Compose Material 3 (Apache 2.0)\n• AndroidX Core et Lifecycle (Apache 2.0)\n• NanoHTTPD pour le portail web local sur Hotspot (BSD-3-Clause)\n• ZXing Core pour la génération et lecture hors ligne de QR (Apache 2.0)</string>
+    <string name="guide_license_title">7. Licence GNU GPL v3.0</string>
+    <string name="guide_license_body">Copyright (C) 2026 AetherMesh contributors.\n\nCe programme est un logiciel libre : vous pouvez le redistribuer et/ou le modifier selon les termes de la Licence Publique Générale GNU publiée par la Free Software Foundation, version 3 (GPL-3.0) ou ultérieure.\n\nDistribué sans AUCUNE GARANTIE. En situation d’urgence réelle, vérifiez toujours l’autonomie et la portée physique de votre appareil.</string>
 </resources>

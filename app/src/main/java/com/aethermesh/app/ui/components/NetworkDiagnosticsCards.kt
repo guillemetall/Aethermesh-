@@ -13,12 +13,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DeveloperBoard
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.LocalCafe
+import androidx.compose.material.icons.rounded.PlayCircleOutline
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -605,6 +607,77 @@ fun NetTelemetryTile(
             Text(label, style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp), color = MeshTextMuted, maxLines = 1)
             Spacer(modifier = Modifier.height(2.dp))
             Text(value, style = MaterialTheme.typography.titleSmall, color = accent, fontWeight = FontWeight.Bold, maxLines = 1)
+        }
+    }
+}
+
+@Composable
+fun GuideEntryCard(
+    onOpenTechnicalGuide: () -> Unit,
+    onOpenMiniGuide: () -> Unit
+) {
+    Surface(
+        color = MeshSurfaceHigh,
+        shape = RoundedCornerShape(18.dp),
+        border = BorderStroke(1.dp, MeshCyan.copy(alpha = 0.35f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("guide_entry_card")
+    ) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.AutoMirrored.Rounded.MenuBook, null, tint = MeshCyan, modifier = Modifier.size(20.dp))
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = stringResource(R.string.guide_card_title),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MeshTextPrimary,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+            Text(
+                text = stringResource(R.string.guide_card_desc),
+                style = MaterialTheme.typography.bodySmall,
+                color = MeshTextSecondary
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Button(
+                    onClick = onOpenTechnicalGuide,
+                    colors = ButtonDefaults.buttonColors(containerColor = MeshCyan, contentColor = MeshVoid),
+                    modifier = Modifier
+                        .weight(1.3f)
+                        .heightIn(min = 48.dp)
+                        .testTag("open_technical_guide_button")
+                ) {
+                    Icon(Icons.AutoMirrored.Rounded.MenuBook, null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = stringResource(R.string.guide_open_btn),
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1
+                    )
+                }
+                OutlinedButton(
+                    onClick = onOpenMiniGuide,
+                    border = BorderStroke(1.dp, MeshCyan.copy(alpha = 0.6f)),
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .testTag("open_miniguide_button")
+                ) {
+                    Icon(Icons.Rounded.PlayCircleOutline, null, tint = MeshCyan, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = stringResource(R.string.guide_miniguide_btn),
+                        color = MeshCyan,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1
+                    )
+                }
+            }
         }
     }
 }

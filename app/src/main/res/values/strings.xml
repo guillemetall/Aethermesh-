@@ -233,4 +233,46 @@
     <string name="bluetooth_off_body">Enciende la radio Bluetooth para detectar nodos cercanos y transmitir por la malla AetherMesh.</string>
     <string name="bluetooth_off_action">Encender Bluetooth</string>
     <string name="bluetooth_still_off_toast">Bluetooth sigue apagado. Toca Encender Bluetooth cuando estés listo.</string>
+
+    <string name="splash_tagline">Red Mesh Táctica · 100% Sin Conexión</string>
+    <string name="splash_radio_badge">BLE Coded LR · Wi-Fi Direct · Cifrado Local</string>
+
+    <string name="miniguide_badge">Miniguía rápida · Offline</string>
+    <string name="miniguide_skip">Saltar</string>
+    <string name="miniguide_prev">Anterior</string>
+    <string name="miniguide_next">Siguiente</string>
+    <string name="miniguide_done">Empezar</string>
+    <string name="miniguide_step1_title">Malla 100% sin internet</string>
+    <string name="miniguide_step1_body">AetherMesh enlaza teléfonos cercanos mediante Bluetooth Low Energy (Coded LR S8/S2 y 1M), Wi-Fi Direct y Wi-Fi Aware sin torres móviles ni servidores.</string>
+    <string name="miniguide_step2_title">Canales QR y Chats 1 a 1</string>
+    <string name="miniguide_step2_body">Usa el canal Público para difusión abierta, crea canales privados cifrados AES-128 compartiendo su QR, o toca un nodo para chat privado ECDH con voz e imágenes.</string>
+    <string name="miniguide_step3_title">Repetidor ciego y autonomía</string>
+    <string name="miniguide_step3_body">En modo Automático, tu teléfono retransmite paquetes cifrados de otros sin poder leerlos y pausa el puente si la batería baja del 20%.</string>
+    <string name="miniguide_step4_title">Alerta SOS y Portal Web</string>
+    <string name="miniguide_step4_body">El botón SOS envía una baliza de Prioridad 0 con tus coordenadas GPS y brújula offline. El Portal Web permite chatear a invitados por Hotspot usando el PIN.</string>
+
+    <string name="guide_card_title">Guía Técnica, Usos y Licencia</string>
+    <string name="guide_card_desc">Manual offline completo sobre arquitectura radio, enrutamiento, mejores prácticas, créditos y licencia GPL-3.0.</string>
+    <string name="guide_open_btn">Abrir Guía Técnica</string>
+    <string name="guide_miniguide_btn">Ver miniguía</string>
+    <string name="guide_screen_title">Guía Offline y Créditos</string>
+    <string name="guide_filter_all">Todo</string>
+    <string name="guide_filter_tech">Técnico</string>
+    <string name="guide_filter_tips">Mejores usos</string>
+    <string name="guide_filter_credits">Créditos y Licencia</string>
+
+    <string name="guide_tech_radio_title">1. Motor de radio híbrido</string>
+    <string name="guide_tech_radio_body" formatted="false">• BLE Coded PHY (LR) y respaldo 1M/Legacy: Emite anuncios extendidos de hasta 180 bytes por fragmento y escanea por Manufacturer ID 0xFFFF. El controlador decide internamente S8 (máximo alcance) o S2 según el enlace.\n• Wi-Fi Direct (TCP :8988) y Wi-Fi Aware (NAN): Se activan para nodos cercanos de alta calidad (RSSI &gt; -78 dBm y PDR &gt; 85%) permitiendo enviar fotos HD de hasta 64 KB (640×480) y voz de mayor tasa.\n• Pacing adaptativo: Espacia transmisiones (+60 ms con ≥4 nodos, +120 ms con ≥8) y reduce ciclos cuando la pantalla está apagada o la batería baja del 30%.</string>
+    <string name="guide_tech_routing_title">2. Enrutamiento sin inundación</string>
+    <string name="guide_tech_routing_body">• Cabecera binaria de 26 bytes: Incluye tipo, TTL, ChannelHash (2 B), IDs efímeros, saltos, batería y checksum.\n• Control de tormentas: Caché LRU de deduplicación (2048 entradas), retardo inverso al RSSI con jitter aleatorio y supresión si un vecino ya retransmitió.\n• Rutas y fiabilidad: Descubrimiento RREQ/RREP en caché (5 min), Token Bucket (10 frag/s) con bypass Prioridad 0 para SOS, y Selective ACK/NACK con máscara de 32 bits para reenviar solo fragmentos perdidos.</string>
+    <string name="guide_tech_security_title">3. Cifrado y privacidad local</string>
+    <string name="guide_tech_security_body">• Canales grupales: Clave AES-128-GCM y ChannelHash derivados con SHA-256 desde la contraseña.\n• Chats 1 a 1: Intercambio de claves ECDH P-256 con rotación automática de ID efímero cada 10 minutos (ventana de gracia de 2 min).\n• Integridad y almacenamiento: Cabeceras protegidas con GCM AAD, claves e historial guardados en bóveda AES-256-GCM (Android Keystore o clave privada local), sin copias en la nube y Portal Web protegido con PIN aleatorio de 8 caracteres.</string>
+    <string name="guide_tips_battery_title">4. Mejores usos: Batería y cobertura</string>
+    <string name="guide_tips_battery_body">• Mantén el repetidor en modo Automático salvo que necesites puente continuo con cargador externo.\n• Concede Batería sin restricciones, Ubicación en segundo plano y Auto-inicio en capas como HyperOS, OneUI o EMUI para evitar que Android cierre la radio.\n• Si hay obstáculos o distancia larga, prioriza mensajes de texto cortos, notas de voz de 4.5s o imágenes B/N en preset Eco.</string>
+    <string name="guide_tips_field_title">5. Mejores usos: Campo, QR y SOS</string>
+    <string name="guide_tips_field_body">• Antes de salir sin cobertura, crea canales privados y compártelos escaneando el QR en persona.\n• Usa chats 1 a 1 cuando envíes voz o fotos para no saturar el canal grupal ni la radio BLE.\n• Toca cualquier pin GPS o alerta SOS para abrir la brújula táctica offline y orientarte sin mapas descargados.</string>
+    <string name="guide_credits_title">6. Créditos del proyecto</string>
+    <string name="guide_credits_body">AetherMesh es un desarrollo de comunicación táctica descentralizada fuera de línea.\n\nComponentes de código abierto incluidos:\n• Kotlin, Kotlin Coroutines y Jetpack Compose Material 3 (Apache 2.0)\n• AndroidX Core y Lifecycle (Apache 2.0)\n• NanoHTTPD para el portal web local en Hotspot (BSD-3-Clause)\n• ZXing Core para generación y lectura offline de códigos QR (Apache 2.0)</string>
+    <string name="guide_license_title">7. Licencia GNU GPL v3.0</string>
+    <string name="guide_license_body">Copyright (C) 2026 AetherMesh contributors.\n\nEste programa es software libre: puedes redistribuirlo y/o modificarlo bajo los términos de la Licencia Pública General de GNU publicada por la Free Software Foundation, en su versión 3 (GPL-3.0) o posterior.\n\nSe distribuye con la esperanza de que sea útil, pero SIN NINGUNA GARANTÍA, ni siquiera la garantía implícita de comerciabilidad o idoneidad para un propósito particular. Al operar en emergencias reales, verifica siempre la batería y la cobertura física del equipo.</string>
 </resources>
