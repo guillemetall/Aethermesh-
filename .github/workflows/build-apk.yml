@@ -2,7 +2,7 @@ name: Generar APK
 
 on:
   push:
-    branches: [ main ]
+    branches: [ main, master ]
   workflow_dispatch:
 
 permissions:
@@ -20,6 +20,18 @@ jobs:
         with:
           distribution: 'temurin'
           java-version: '17'
+
+      - name: Configurar Android SDK y aceptar licencias
+        uses: android-actions/setup-android@v3
+
+      - name: Aceptar licencias Android SDK
+        run: |
+          SDK_DIR="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          if [ -n "$SDK_DIR" ] && [ -x "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" ]; then
+            yes | "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
+          elif command -v sdkmanager >/dev/null 2>&1; then
+            yes | sdkmanager --licenses > /dev/null 2>&1 || true
+          fi
 
       - name: Dar permisos a Gradle
         run: chmod +x gradlew
@@ -60,39 +72,45 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: AetherMesh (Release firmado)
+          name: AetherMesh (Release)
           body: |
-            Compilación automática firmada en formato Release para **Android 8.0+**.
-            Descarga `AetherMesh-release.apk` directamente desde esta sección.
+            Compilación automática firmada para **Android 8.0+**.
+            Descarga e instala el archivo **`AetherMesh-release.apk`**.
           files: AetherMesh-release.apk
           prerelease: false
           make_latest: true
 
-      - name: Generar firma de prueba (fallback sin secrets)
-        if: steps.signing.outputs.has_release != 'true'
-        run: keytool -genkey -v -keystore "$PWD/debug.keystore" -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
-
-      - name: Compilar APK Debug
+      - name: Preparar firma de instalación (sin secrets)
         if: steps.signing.outputs.has_release != 'true'
         run: |
-          ./gradlew assembleDebug -Pandroid.injected.signing.store.file="$PWD/debug.keystore" -Pandroid.injected.signing.store.password=android -Pandroid.injected.signing.key.alias=androiddebugkey -Pandroid.injected.signing.key.password=android
-          cp app/build/outputs/apk/debug/app-debug.apk AetherMesh-debug.apk
+          if [ -f "$PWD/debug.keystore.base64" ]; then
+            base64 --decode "$PWD/debug.keystore.base64" > "$PWD/debug.keystore"
+          else
+            keytool -genkey -v -keystore "$PWD/debug.keystore" -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+          fi
 
-      - name: Guardar APK Debug (Artifact)
+      - name: Compilar APK instalable
+        if: steps.signing.outputs.has_release != 'true'
+        run: |
+          ./gradlew assembleDebug
+          cp app/build/outputs/apk/debug/app-debug.apk AetherMesh.apk
+
+      - name: Guardar APK (Artifact)
         if: steps.signing.outputs.has_release != 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: aethermesh-debug-apk
-          path: AetherMesh-debug.apk
+          name: aethermesh-apk
+          path: AetherMesh.apk
 
-      - name: Publicar APK Debug en GitHub Releases
+      - name: Publicar APK en GitHub Releases
         if: steps.signing.outputs.has_release != 'true'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: AetherMesh (Build de prueba Debug)
+          name: AetherMesh (Última versión)
           body: |
-            Compilación automática de prueba (`debug`) para **Android 8.0+**.
-            Descarga `AetherMesh-debug.apk` directamente desde esta sección (si instalas una compilación nueva encima de otra, Android puede pedir desinstalar la anterior porque la firma debug cambia en cada build).
-          files: AetherMesh-debug.apk
-          prerelease: true
+            Compilación automática para **Android 8.0+**.
+            Descarga e instala **`AetherMesh.apk`** directamente desde esta sección.
+          files: AetherMesh.apk
+          prerelease: false
+          make_latest: true
