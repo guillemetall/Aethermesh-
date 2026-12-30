@@ -15,22 +15,20 @@ jobs:
       - name: Descargar código
         uses: actions/checkout@v4
 
-      - name: Configurar Java 17
+      - name: Configurar Java 21
         uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
-          java-version: '17'
-
-      - name: Configurar Android SDK y aceptar licencias
-        uses: android-actions/setup-android@v3
+          java-version: '21'
 
       - name: Aceptar licencias Android SDK
         run: |
           SDK_DIR="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
-          if [ -n "$SDK_DIR" ] && [ -x "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" ]; then
-            yes | "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
-          elif command -v sdkmanager >/dev/null 2>&1; then
-            yes | sdkmanager --licenses > /dev/null 2>&1 || true
+          if [ -n "$SDK_DIR" ]; then
+            SDKMANAGER=$(find "$SDK_DIR" -name sdkmanager -type f 2>/dev/null | head -n 1 || true)
+            if [ -n "$SDKMANAGER" ]; then
+              yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
+            fi
           fi
 
       - name: Dar permisos a Gradle
@@ -57,7 +55,7 @@ jobs:
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          ./gradlew assembleRelease
+          ./gradlew assembleRelease --no-daemon --stacktrace
           cp app/build/outputs/apk/release/app-release.apk AetherMesh-release.apk
 
       - name: Guardar APK Release (Artifact)
@@ -92,7 +90,7 @@ jobs:
       - name: Compilar APK instalable
         if: steps.signing.outputs.has_release != 'true'
         run: |
-          ./gradlew assembleDebug
+          ./gradlew assembleDebug --no-daemon --stacktrace
           cp app/build/outputs/apk/debug/app-debug.apk AetherMesh.apk
 
       - name: Guardar APK (Artifact)

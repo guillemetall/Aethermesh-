@@ -44,7 +44,7 @@ Aplicación nativa Android (**Kotlin + Jetpack Compose + Material 3**) de mensaj
 ## Requisitos y compilación
 
 - **Android mínimo:** API 26 (Android 8.0)
-- **JDK:** 17
+- **JDK:** 21
 - **Gradle:** `./gradlew :app:testDebugUnitTest assembleDebug`
 - **APK generado:** `app/build/outputs/apk/debug/app-debug.apk`
 
