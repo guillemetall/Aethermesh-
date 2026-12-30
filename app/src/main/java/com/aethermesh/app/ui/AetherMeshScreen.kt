@@ -95,7 +95,7 @@ fun AetherMeshScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val listState = rememberLazyListState()
-    val visibleMessages = state.filteredMessages
+    val visibleMessages = state.visibleMessages
 
     // Navigate back from secondary tabs to Chat tab
     BackHandler(enabled = state.selectedTab != AetherTab.CHAT) {
@@ -130,7 +130,8 @@ fun AetherMeshScreen(
             Column(modifier = Modifier.fillMaxWidth()) {
                 AetherTopBar(
                     radioState = state.radioState,
-                    telemetry = state.telemetry,
+                    nodeAlias = state.nodeAlias,
+                    nodeIdHex = state.nodeIdHex,
                     onSosClick = { viewModel.setSosDialogOpen(true) },
                     onToolsClick = { viewModel.selectTab(AetherTab.NETWORK) }
                 )
@@ -157,9 +158,7 @@ fun AetherMeshScreen(
                     HorizontalDivider(color = MeshBorder, thickness = 1.dp)
                     ComposerBar(
                         isDirectChat = state.selectedPeer != null,
-                        isRecordingVoice = state.isRecordingVoice,
-                        recordingElapsedMs = state.recordingElapsedMs,
-                        liveAmplitude = state.liveAmplitude,
+                        voiceRecorderState = viewModel.voiceRecorderState,
                         onSendMessage = { viewModel.sendMessage(it) },
                         onSendGpsPin = { viewModel.sendGpsPin() },
                         onOpenMediaPicker = { viewModel.openMediaPicker() },
@@ -239,8 +238,7 @@ fun AetherMeshScreen(
                                 items(visibleMessages, key = { it.id }) { msg ->
                                     MessageItem(
                                         message = msg,
-                                        playingMessageId = state.playingMessageId,
-                                        playbackProgress = state.playbackProgress,
+                                        voicePlaybackState = viewModel.voicePlaybackState,
                                         onToggleVoicePlay = { viewModel.toggleVoicePlayback(it) },
                                         onPreviewImage = { viewModel.openImagePreview(it) },
                                         onOpenCompass = { label, lat, lon, isSos ->
@@ -279,7 +277,7 @@ fun AetherMeshScreen(
                     val urlCopiedMsg = stringResource(R.string.url_copied)
                     NetworkTabView(
                         radioState = state.radioState,
-                        telemetry = state.telemetry,
+                        telemetryState = viewModel.telemetryState,
                         activeChannel = state.activeChannel,
                         onSelectRelayMode = { viewModel.setRelayMode(it) },
                         onToggleWebPortal = { viewModel.toggleWebPortal(it) },

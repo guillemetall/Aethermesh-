@@ -3,6 +3,7 @@ package com.aethermesh.app.ui.components
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -40,14 +41,19 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.aethermesh.app.ui.VoiceRecorderUiState
 import com.example.R
 import com.example.ui.theme.MeshBorder
 import com.example.ui.theme.MeshCyan
@@ -60,13 +66,13 @@ import com.example.ui.theme.MeshTextMuted
 import com.example.ui.theme.MeshTextPrimary
 import com.example.ui.theme.MeshTextSecondary
 import com.example.ui.theme.MeshVoid
+import kotlinx.coroutines.flow.StateFlow
+import java.util.Locale
 
 @Composable
 fun ComposerBar(
     isDirectChat: Boolean,
-    isRecordingVoice: Boolean,
-    recordingElapsedMs: Long,
-    liveAmplitude: Float,
+    voiceRecorderState: StateFlow<VoiceRecorderUiState>,
     onSendMessage: (String) -> Unit,
     onSendGpsPin: () -> Unit,
     onOpenMediaPicker: () -> Unit,
@@ -75,7 +81,12 @@ fun ComposerBar(
     modifier: Modifier = Modifier
 ) {
     var draft by remember { mutableStateOf("") }
-    val pttScale by animateFloatAsState(
+    val recorder by voiceRecorderState.collectAsStateWithLifecycle()
+    val isRecordingVoice = recorder.isRecording
+    val recordingElapsedMs = recorder.elapsedMs
+    val liveAmplitude = recorder.liveAmplitude
+
+    val pttScaleState = animateFloatAsState(
         targetValue = if (isRecordingVoice) 1.08f + (liveAmplitude * 0.14f) else 1f,
         label = "ptt_scale"
     )
@@ -123,7 +134,7 @@ fun ComposerBar(
                             Text(
                                 text = stringResource(
                                     R.string.ptt_recording_label,
-                                    String.format("%.1f", recordingElapsedMs / 1000f)
+                                    String.format(Locale.US, "%.1f", recordingElapsedMs / 1000f)
                                 ),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MeshRed,
@@ -131,14 +142,25 @@ fun ComposerBar(
                             )
                         }
 
-                        Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                            repeat(10) { idx ->
-                                val h = (6 + (liveAmplitude * 16f * ((idx % 3) + 1) / 3f)).dp
-                                Box(
-                                    modifier = Modifier
-                                        .width(3.dp)
-                                        .height(h)
-                                        .background(MeshRed, RoundedCornerShape(2.dp))
+                        Canvas(
+                            modifier = Modifier
+                                .width(56.dp)
+                                .height(22.dp)
+                        ) {
+                            val barCount = 10
+                            val gap = 3.dp.toPx()
+                            val barW = ((size.width - gap * (barCount - 1)) / barCount).coerceAtLeast(2f)
+                            val radius = CornerRadius(2.dp.toPx(), 2.dp.toPx())
+                            for (idx in 0 until barCount) {
+                                val h = (6.dp.toPx() + (liveAmplitude * 16.dp.toPx() * ((idx % 3) + 1) / 3f))
+                                    .coerceAtMost(size.height)
+                                val x = idx * (barW + gap)
+                                val y = (size.height - h) / 2f
+                                drawRoundRect(
+                                    color = MeshRed,
+                                    topLeft = Offset(x, y),
+                                    size = Size(barW, h),
+                                    cornerRadius = radius
                                 )
                             }
                         }
@@ -246,7 +268,11 @@ fun ComposerBar(
                         ),
                         modifier = Modifier
                             .size(48.dp)
-                            .scale(pttScale)
+                            .graphicsLayer {
+                                val s = pttScaleState.value
+                                scaleX = s
+                                scaleY = s
+                            }
                             .pointerInput(isDirectChat) {
                                 detectTapGestures(
                                     onPress = {

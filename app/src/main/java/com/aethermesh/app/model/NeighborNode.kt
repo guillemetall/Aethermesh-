@@ -1,5 +1,6 @@
 package com.aethermesh.app.model
 
+import androidx.compose.runtime.Immutable
 import kotlin.math.pow
 import kotlin.math.roundToInt
 
@@ -11,6 +12,7 @@ import kotlin.math.roundToInt
  *  - 20% Inverse Hop Count (1 / hops)
  *  - 10% Remaining Battery (0..100%)
  */
+@Immutable
 data class NeighborNode(
     val nodeId: Int,
     val alias: String,

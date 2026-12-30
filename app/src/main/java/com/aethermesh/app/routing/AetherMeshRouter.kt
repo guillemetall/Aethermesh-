@@ -56,7 +56,7 @@ class AetherMeshRouter(
 ) {
     companion object {
         const val LRU_CACHE_CAPACITY = 2048
-        const val NEIGHBOR_EXPIRY_MS = 30_000L
+        const val NEIGHBOR_EXPIRY_MS = 60_000L
         const val ROUTE_EXPIRY_MS = 5L * 60L * 1000L
         const val RELAY_INVERSE_RSSI_MAX_MS = 240L
         const val JITTER_MIN_MS = 20L

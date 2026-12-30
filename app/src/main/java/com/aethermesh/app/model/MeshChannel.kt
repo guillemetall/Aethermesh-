@@ -1,10 +1,12 @@
 package com.aethermesh.app.model
 
 import android.net.Uri
+import androidx.compose.runtime.Immutable
 import com.aethermesh.app.crypto.AetherCrypto
 import org.json.JSONArray
 import org.json.JSONObject
 
+@Immutable
 data class MeshChannel(
     val channelHash: Short,
     val name: String,

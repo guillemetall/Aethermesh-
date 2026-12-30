@@ -18,6 +18,7 @@ import android.media.MediaFormat
 import android.media.MediaRecorder
 import android.os.Build
 import android.util.Log
+import androidx.compose.runtime.Immutable
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -134,6 +135,7 @@ enum class ImagePreset(
     MAX(240, 180, 4_600, "240×180")
 }
 
+@Immutable
 data class ImageCompressionConfig(
     val useColor: Boolean = false,
     val maxWidth: Int = MediaCompressor.MAX_IMAGE_WIDTH,

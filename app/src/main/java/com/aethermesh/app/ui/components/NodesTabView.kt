@@ -41,11 +41,12 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -151,21 +152,36 @@ fun NodesTabView(
     }
 }
 
+private data class RadarDot(val nx: Float, val ny: Float, val color: Color)
+
 @Composable
 private fun TacticalRadarCard(peers: List<NeighborNode>) {
     val infinite = rememberInfiniteTransition(label = "nodes_radar")
-    val pulse by infinite.animateFloat(
+    val pulseState = infinite.animateFloat(
         initialValue = 0.2f,
         targetValue = 1.0f,
         animationSpec = infiniteRepeatable(tween(2400, easing = LinearEasing), RepeatMode.Restart),
         label = "pulse_r"
     )
-    val pulseAlpha by infinite.animateFloat(
+    val pulseAlphaState = infinite.animateFloat(
         initialValue = 0.55f,
         targetValue = 0.0f,
         animationSpec = infiniteRepeatable(tween(2400, easing = LinearEasing), RepeatMode.Restart),
         label = "pulse_a"
     )
+    val radarDots = remember(peers) {
+        peers.mapIndexed { idx, peer ->
+            val normDist = ((peer.rssi.coerceIn(-105, -45) + 45) / -60f).coerceIn(0.18f, 0.92f)
+            val angle = ((peer.nodeId and 0xFF) / 255.0 * 2.0 * Math.PI) + (idx * 0.7)
+            val score = peer.compositeScorePercent()
+            val dotColor = if (score >= 70) MeshGreen else if (score >= 45) MeshCyan else MeshAmber
+            RadarDot(
+                nx = (cos(angle) * normDist).toFloat(),
+                ny = (sin(angle) * normDist).toFloat(),
+                color = dotColor
+            )
+        }
+    }
 
     Surface(
         color = MeshSurface,
@@ -190,7 +206,7 @@ private fun TacticalRadarCard(peers: List<NeighborNode>) {
                     drawCircle(MeshCyan.copy(alpha = 0.14f), maxR, c, style = Stroke(1.5f))
                     drawCircle(MeshCyan.copy(alpha = 0.20f), maxR * 0.66f, c, style = Stroke(1.5f))
                     drawCircle(MeshCyan.copy(alpha = 0.28f), maxR * 0.33f, c, style = Stroke(1.5f))
-                    drawCircle(MeshCyan.copy(alpha = pulseAlpha), maxR * pulse, c, style = Stroke(2.5f))
+                    drawCircle(MeshCyan.copy(alpha = pulseAlphaState.value), maxR * pulseState.value, c, style = Stroke(2.5f))
 
                     // Crosshair lines
                     drawLine(MeshBorder, Offset(c.x - maxR, c.y), Offset(c.x + maxR, c.y), 1f)
@@ -200,14 +216,10 @@ private fun TacticalRadarCard(peers: List<NeighborNode>) {
                     drawCircle(MeshCyan, 7f, c)
 
                     // Plot peers proportionally by RSSI distance
-                    peers.forEachIndexed { idx, peer ->
-                        val normDist = ((peer.rssi.coerceIn(-105, -45) + 45) / -60f).coerceIn(0.18f, 0.92f)
-                        val angle = ((peer.nodeId and 0xFF) / 255.0 * 2.0 * Math.PI) + (idx * 0.7)
-                        val px = c.x + (cos(angle) * maxR * normDist).toFloat()
-                        val py = c.y + (sin(angle) * maxR * normDist).toFloat()
-                        val dotColor = if (peer.compositeScorePercent() >= 70) MeshGreen else if (peer.compositeScorePercent() >= 45) MeshCyan else MeshAmber
-                        drawCircle(dotColor.copy(alpha = 0.30f), 14f, Offset(px, py))
-                        drawCircle(dotColor, 7f, Offset(px, py))
+                    for (dot in radarDots) {
+                        val pos = Offset(c.x + dot.nx * maxR, c.y + dot.ny * maxR)
+                        drawCircle(dot.color.copy(alpha = 0.30f), 14f, pos)
+                        drawCircle(dot.color, 7f, pos)
                     }
                 }
             }

@@ -1,6 +1,7 @@
 package com.aethermesh.app.ui
 
 import android.graphics.Bitmap
+import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.aethermesh.app.crypto.AetherCrypto
@@ -9,6 +10,7 @@ import com.aethermesh.app.media.RadioBitrateMode
 import com.aethermesh.app.model.AetherPacket
 import com.aethermesh.app.model.MeshChannel
 import com.aethermesh.app.model.MeshMessage
+import com.aethermesh.app.model.MeshMessageType
 import com.aethermesh.app.model.MeshRadioState
 import com.aethermesh.app.model.MeshTelemetry
 import com.aethermesh.app.model.NeighborNode
@@ -22,6 +24,8 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 enum class AetherTab(val label: String) {
@@ -31,20 +35,31 @@ enum class AetherTab(val label: String) {
     NETWORK("Red")
 }
 
+@Immutable
+data class VoiceRecorderUiState(
+    val isRecording: Boolean = false,
+    val elapsedMs: Long = 0L,
+    val liveAmplitude: Float = 0f
+)
+
+@Immutable
+data class VoicePlaybackUiState(
+    val playingMessageId: String? = null,
+    val progress: Float = 0f
+)
+
+@Immutable
 data class AetherUiState(
     val selectedTab: AetherTab = AetherTab.CHAT,
     val messages: List<MeshMessage> = emptyList(),
+    val visibleMessages: List<MeshMessage> = emptyList(),
     val channels: List<MeshChannel> = listOf(MeshChannel.publicDefault()),
     val peers: List<NeighborNode> = emptyList(),
     val radioState: MeshRadioState = MeshRadioState(),
-    val telemetry: MeshTelemetry = MeshTelemetry(),
+    val nodeAlias: String = "Aether-Node",
+    val nodeIdHex: String = "00000000",
     val activeChannelHash: Short = AetherCrypto.PUBLIC_CHANNEL_HASH,
     val selectedPeerId: Int? = null,
-    val isRecordingVoice: Boolean = false,
-    val recordingElapsedMs: Long = 0L,
-    val liveAmplitude: Float = 0f,
-    val playingMessageId: String? = null,
-    val playbackProgress: Float = 0f,
     val isToolsSheetOpen: Boolean = false,
     val isSosDialogOpen: Boolean = false,
     val isAddChannelDialogOpen: Boolean = false,
@@ -70,28 +85,41 @@ data class AetherUiState(
             wifiAwareConnected = radioState.wifiAwarePeersCount > 0
         )
 
-    val filteredMessages: List<MeshMessage>
-        get() {
-            val peerId = selectedPeerId
-            return if (peerId != null) {
+    companion object {
+        fun computeVisibleMessages(
+            messages: List<MeshMessage>,
+            activeChannelHash: Short,
+            selectedPeerId: Int?
+        ): List<MeshMessage> {
+            return if (selectedPeerId != null) {
                 messages.filter { msg ->
-                    (msg.isOutgoing && msg.destinationId == peerId) ||
-                        (!msg.isOutgoing && msg.senderId == peerId && msg.channelHash == null)
+                    (msg.isOutgoing && msg.destinationId == selectedPeerId) ||
+                        (!msg.isOutgoing && msg.senderId == selectedPeerId && msg.channelHash == null)
                 }
             } else {
                 messages.filter { msg ->
-                    msg.type == com.aethermesh.app.model.MeshMessageType.SOS ||
+                    msg.type == MeshMessageType.SOS ||
                         msg.channelHash == activeChannelHash ||
                         (msg.channelHash == null && msg.destinationId == AetherPacket.BROADCAST_ID)
                 }
             }
         }
+    }
 }
 
 class AetherMeshViewModel : ViewModel() {
 
     private val _uiState = MutableStateFlow(AetherUiState())
     val uiState: StateFlow<AetherUiState> = _uiState.asStateFlow()
+
+    private val _telemetryState = MutableStateFlow(MeshTelemetry())
+    val telemetryState: StateFlow<MeshTelemetry> = _telemetryState.asStateFlow()
+
+    private val _voiceRecorderState = MutableStateFlow(VoiceRecorderUiState())
+    val voiceRecorderState: StateFlow<VoiceRecorderUiState> = _voiceRecorderState.asStateFlow()
+
+    private val _voicePlaybackState = MutableStateFlow(VoicePlaybackUiState())
+    val voicePlaybackState: StateFlow<VoicePlaybackUiState> = _voicePlaybackState.asStateFlow()
 
     private val _toastEvents = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val toastEvents: SharedFlow<String> = _toastEvents.asSharedFlow()
@@ -105,76 +133,126 @@ class AetherMeshViewModel : ViewModel() {
         boundService = service
         service.refreshSystemPowerStatus()
         service.router.refreshTelemetryNow()
-        _uiState.value = _uiState.value.copy(
-            messages = service.router.messages.value,
-            channels = service.router.channels.value,
-            peers = service.router.neighbors.value,
-            radioState = service.radioState.value,
-            telemetry = service.router.telemetry.value,
-            imageConfig = service.imageConfig.value
-        )
+        val initialTel = service.router.telemetry.value
+        _telemetryState.value = initialTel
+        _uiState.update { current ->
+            val initialMsgs = service.router.messages.value
+            current.copy(
+                messages = initialMsgs,
+                visibleMessages = AetherUiState.computeVisibleMessages(
+                    messages = initialMsgs,
+                    activeChannelHash = current.activeChannelHash,
+                    selectedPeerId = current.selectedPeerId
+                ),
+                channels = service.router.channels.value,
+                peers = service.router.neighbors.value,
+                radioState = service.radioState.value,
+                nodeAlias = initialTel.alias,
+                nodeIdHex = initialTel.nodeIdHex,
+                imageConfig = service.imageConfig.value
+            )
+        }
 
         observerJobs += viewModelScope.launch {
             service.router.messages.collect { list ->
-                _uiState.value = _uiState.value.copy(messages = list)
+                _uiState.update { current ->
+                    current.copy(
+                        messages = list,
+                        visibleMessages = AetherUiState.computeVisibleMessages(
+                            messages = list,
+                            activeChannelHash = current.activeChannelHash,
+                            selectedPeerId = current.selectedPeerId
+                        )
+                    )
+                }
             }
         }
         observerJobs += viewModelScope.launch {
             service.router.channels.collect { list ->
-                val currentHash = _uiState.value.activeChannelHash
-                val validHash = if (list.any { it.channelHash == currentHash }) {
-                    currentHash
-                } else {
-                    AetherCrypto.PUBLIC_CHANNEL_HASH
+                _uiState.update { current ->
+                    val validHash = if (list.any { it.channelHash == current.activeChannelHash }) {
+                        current.activeChannelHash
+                    } else {
+                        AetherCrypto.PUBLIC_CHANNEL_HASH
+                    }
+                    val visible = if (validHash == current.activeChannelHash) {
+                        current.visibleMessages
+                    } else {
+                        AetherUiState.computeVisibleMessages(
+                            messages = current.messages,
+                            activeChannelHash = validHash,
+                            selectedPeerId = current.selectedPeerId
+                        )
+                    }
+                    current.copy(
+                        channels = list,
+                        activeChannelHash = validHash,
+                        visibleMessages = visible
+                    )
                 }
-                _uiState.value = _uiState.value.copy(channels = list, activeChannelHash = validHash)
             }
         }
         observerJobs += viewModelScope.launch {
             service.router.neighbors.collect { peers ->
-                val currentPeer = _uiState.value.selectedPeerId
-                val validPeer = currentPeer?.takeIf { id -> peers.any { it.nodeId == id } }
-                _uiState.value = _uiState.value.copy(peers = peers, selectedPeerId = validPeer)
+                _uiState.update { current ->
+                    val validPeer = current.selectedPeerId?.takeIf { id -> peers.any { it.nodeId == id } }
+                    val visible = if (validPeer == current.selectedPeerId) {
+                        current.visibleMessages
+                    } else {
+                        AetherUiState.computeVisibleMessages(
+                            messages = current.messages,
+                            activeChannelHash = current.activeChannelHash,
+                            selectedPeerId = validPeer
+                        )
+                    }
+                    current.copy(
+                        peers = peers,
+                        selectedPeerId = validPeer,
+                        visibleMessages = visible
+                    )
+                }
             }
         }
         observerJobs += viewModelScope.launch {
             service.radioState.collect { radio ->
-                _uiState.value = _uiState.value.copy(radioState = radio)
+                _uiState.update { it.copy(radioState = radio) }
             }
         }
         observerJobs += viewModelScope.launch {
             service.router.telemetry.collect { tel ->
-                _uiState.value = _uiState.value.copy(telemetry = tel)
+                _telemetryState.value = tel
+                val current = _uiState.value
+                if (current.nodeAlias != tel.alias || current.nodeIdHex != tel.nodeIdHex) {
+                    _uiState.update { state ->
+                        state.copy(nodeAlias = tel.alias, nodeIdHex = tel.nodeIdHex)
+                    }
+                }
             }
         }
         observerJobs += viewModelScope.launch {
-            service.voiceCodec.isRecording.collect { rec ->
-                _uiState.value = _uiState.value.copy(isRecordingVoice = rec)
+            combine(
+                service.voiceCodec.isRecording,
+                service.voiceCodec.recordingElapsedMs,
+                service.voiceCodec.liveAmplitude
+            ) { rec, ms, amp ->
+                VoiceRecorderUiState(isRecording = rec, elapsedMs = ms, liveAmplitude = amp)
+            }.collect { recorderState ->
+                _voiceRecorderState.value = recorderState
             }
         }
         observerJobs += viewModelScope.launch {
-            service.voiceCodec.recordingElapsedMs.collect { ms ->
-                _uiState.value = _uiState.value.copy(recordingElapsedMs = ms)
-            }
-        }
-        observerJobs += viewModelScope.launch {
-            service.voiceCodec.liveAmplitude.collect { amp ->
-                _uiState.value = _uiState.value.copy(liveAmplitude = amp)
-            }
-        }
-        observerJobs += viewModelScope.launch {
-            service.voiceCodec.playingMessageId.collect { id ->
-                _uiState.value = _uiState.value.copy(playingMessageId = id)
-            }
-        }
-        observerJobs += viewModelScope.launch {
-            service.voiceCodec.playbackProgress.collect { prog ->
-                _uiState.value = _uiState.value.copy(playbackProgress = prog)
+            combine(
+                service.voiceCodec.playingMessageId,
+                service.voiceCodec.playbackProgress
+            ) { id, prog ->
+                VoicePlaybackUiState(playingMessageId = id, progress = prog)
+            }.collect { playbackState ->
+                _voicePlaybackState.value = playbackState
             }
         }
         observerJobs += viewModelScope.launch {
             service.imageConfig.collect { cfg ->
-                _uiState.value = _uiState.value.copy(imageConfig = cfg)
+                _uiState.update { it.copy(imageConfig = cfg) }
             }
         }
     }
@@ -186,7 +264,7 @@ class AetherMeshViewModel : ViewModel() {
     }
 
     fun onPermissionsUpdated(missingCount: Int) {
-        _uiState.value = _uiState.value.copy(missingPermissionsCount = missingCount)
+        _uiState.update { it.copy(missingPermissionsCount = missingCount) }
         boundService?.refreshSystemPowerStatus()
         if (missingCount == 0) {
             boundService?.startAllTransports()
@@ -203,19 +281,49 @@ class AetherMeshViewModel : ViewModel() {
     }
 
     fun selectTab(tab: AetherTab) {
-        _uiState.value = _uiState.value.copy(selectedTab = tab)
+        _uiState.update { it.copy(selectedTab = tab) }
     }
 
     fun selectChannel(channelHash: Short) {
-        _uiState.value = _uiState.value.copy(activeChannelHash = channelHash, selectedPeerId = null, selectedTab = AetherTab.CHAT)
+        _uiState.update { current ->
+            current.copy(
+                activeChannelHash = channelHash,
+                selectedPeerId = null,
+                selectedTab = AetherTab.CHAT,
+                visibleMessages = AetherUiState.computeVisibleMessages(
+                    messages = current.messages,
+                    activeChannelHash = channelHash,
+                    selectedPeerId = null
+                )
+            )
+        }
     }
 
     fun selectPeer(peerId: Int?) {
-        _uiState.value = _uiState.value.copy(selectedPeerId = peerId)
+        _uiState.update { current ->
+            current.copy(
+                selectedPeerId = peerId,
+                visibleMessages = AetherUiState.computeVisibleMessages(
+                    messages = current.messages,
+                    activeChannelHash = current.activeChannelHash,
+                    selectedPeerId = peerId
+                )
+            )
+        }
     }
 
     fun openDirectChat(peerId: Int) {
-        _uiState.value = _uiState.value.copy(selectedPeerId = peerId, selectedTab = AetherTab.CHAT)
+        _uiState.update { current ->
+            current.copy(
+                selectedPeerId = peerId,
+                selectedTab = AetherTab.CHAT,
+                visibleMessages = AetherUiState.computeVisibleMessages(
+                    messages = current.messages,
+                    activeChannelHash = current.activeChannelHash,
+                    selectedPeerId = peerId
+                )
+            )
+        }
     }
 
     fun sendMessage(text: String) {
@@ -240,15 +348,15 @@ class AetherMeshViewModel : ViewModel() {
             showToast("Selecciona un Peer para enviar micro-imágenes sin saturar el espectro")
             return
         }
-        _uiState.value = _uiState.value.copy(isMediaPickerOpen = true)
+        _uiState.update { it.copy(isMediaPickerOpen = true) }
     }
 
     fun dismissMediaPicker() {
-        _uiState.value = _uiState.value.copy(isMediaPickerOpen = false)
+        _uiState.update { it.copy(isMediaPickerOpen = false) }
     }
 
     fun updateImageConfig(config: ImageCompressionConfig) {
-        _uiState.value = _uiState.value.copy(imageConfig = config)
+        _uiState.update { it.copy(imageConfig = config) }
         boundService?.updateImageConfig(config)
     }
 
@@ -305,25 +413,27 @@ class AetherMeshViewModel : ViewModel() {
     }
 
     fun openImagePreview(bytes: ByteArray) {
-        _uiState.value = _uiState.value.copy(previewImageBytes = bytes)
+        _uiState.update { it.copy(previewImageBytes = bytes) }
     }
 
     fun dismissImagePreview() {
-        _uiState.value = _uiState.value.copy(previewImageBytes = null)
+        _uiState.update { it.copy(previewImageBytes = null) }
     }
 
     fun openCompass(label: String, latitude: Double, longitude: Double, isSos: Boolean = false) {
         val loc = boundService?.readOfflineGpsLocation()
         boundService?.requestFreshGpsFixIfStale(loc)
         val userPair = loc?.let { it.latitude to it.longitude }
-        _uiState.value = _uiState.value.copy(
-            compassTarget = CompassTarget(label = label, latitude = latitude, longitude = longitude, isSos = isSos),
-            compassUserLocation = userPair
-        )
+        _uiState.update {
+            it.copy(
+                compassTarget = CompassTarget(label = label, latitude = latitude, longitude = longitude, isSos = isSos),
+                compassUserLocation = userPair
+            )
+        }
     }
 
     fun dismissCompass() {
-        _uiState.value = _uiState.value.copy(compassTarget = null)
+        _uiState.update { it.copy(compassTarget = null) }
     }
 
     fun createOrJoinChannel(name: String, passphrase: String): Boolean {
@@ -334,11 +444,18 @@ class AetherMeshViewModel : ViewModel() {
         }
         val channel = MeshChannel.createPrivate(name, passphrase)
         svc.addOrJoinChannel(channel)
-        _uiState.value = _uiState.value.copy(
-            activeChannelHash = channel.channelHash,
-            selectedPeerId = null,
-            isAddChannelDialogOpen = false
-        )
+        _uiState.update { current ->
+            current.copy(
+                activeChannelHash = channel.channelHash,
+                selectedPeerId = null,
+                isAddChannelDialogOpen = false,
+                visibleMessages = AetherUiState.computeVisibleMessages(
+                    messages = current.messages,
+                    activeChannelHash = channel.channelHash,
+                    selectedPeerId = null
+                )
+            )
+        }
         showToast("Canal privado activo: ${channel.name} (0x${channel.channelHashHex})")
         return true
     }
@@ -351,11 +468,18 @@ class AetherMeshViewModel : ViewModel() {
             return false
         }
         svc.addOrJoinChannel(channel)
-        _uiState.value = _uiState.value.copy(
-            activeChannelHash = channel.channelHash,
-            selectedPeerId = null,
-            isAddChannelDialogOpen = false
-        )
+        _uiState.update { current ->
+            current.copy(
+                activeChannelHash = channel.channelHash,
+                selectedPeerId = null,
+                isAddChannelDialogOpen = false,
+                visibleMessages = AetherUiState.computeVisibleMessages(
+                    messages = current.messages,
+                    activeChannelHash = channel.channelHash,
+                    selectedPeerId = null
+                )
+            )
+        }
         showToast("Unido por QR a ${channel.name} (0x${channel.channelHashHex})")
         return true
     }
@@ -363,8 +487,20 @@ class AetherMeshViewModel : ViewModel() {
     fun removeChannel(channelHash: Short) {
         val svc = boundService ?: return
         svc.removeChannel(channelHash)
-        if (_uiState.value.activeChannelHash == channelHash) {
-            _uiState.value = _uiState.value.copy(activeChannelHash = AetherCrypto.PUBLIC_CHANNEL_HASH)
+        _uiState.update { current ->
+            if (current.activeChannelHash == channelHash) {
+                val fallback = AetherCrypto.PUBLIC_CHANNEL_HASH
+                current.copy(
+                    activeChannelHash = fallback,
+                    visibleMessages = AetherUiState.computeVisibleMessages(
+                        messages = current.messages,
+                        activeChannelHash = fallback,
+                        selectedPeerId = current.selectedPeerId
+                    )
+                )
+            } else {
+                current
+            }
         }
         showToast("Canal eliminado")
     }
@@ -414,24 +550,24 @@ class AetherMeshViewModel : ViewModel() {
 
     fun emitSos() {
         boundService?.sendSosWithLocation()
-        _uiState.value = _uiState.value.copy(isSosDialogOpen = false)
+        _uiState.update { it.copy(isSosDialogOpen = false) }
         showToast("Alerta SOS transmitida (Prioridad 0)")
     }
 
     fun setToolsSheetOpen(open: Boolean) {
-        _uiState.value = _uiState.value.copy(isToolsSheetOpen = open)
+        _uiState.update { it.copy(isToolsSheetOpen = open) }
     }
 
     fun setSosDialogOpen(open: Boolean) {
-        _uiState.value = _uiState.value.copy(isSosDialogOpen = open)
+        _uiState.update { it.copy(isSosDialogOpen = open) }
     }
 
     fun setAddChannelDialogOpen(open: Boolean) {
-        _uiState.value = _uiState.value.copy(isAddChannelDialogOpen = open)
+        _uiState.update { it.copy(isAddChannelDialogOpen = open) }
     }
 
     fun showChannelQr(channel: MeshChannel?) {
-        _uiState.value = _uiState.value.copy(qrDialogChannel = channel)
+        _uiState.update { it.copy(qrDialogChannel = channel) }
     }
 
     fun showToast(message: String) {

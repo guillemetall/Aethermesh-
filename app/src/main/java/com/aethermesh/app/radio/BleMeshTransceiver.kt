@@ -161,6 +161,10 @@ class BleMeshTransceiver(
     @Volatile
     private var neighborCount: Int = 0
 
+    @Volatile
+    private var activeTxBoost: Boolean = false
+    private var txBoostResetJob: Job? = null
+
     private var activeAdvertisingSet: AdvertisingSet? = null
     private var isLegacyAdvertising = false
     private var isScanning = false
@@ -307,17 +311,22 @@ class BleMeshTransceiver(
             _phyMode.value = if (useCodedS8) BlePhyMode.CODED_S8_LR else BlePhyMode.LEGACY_1M
             _statusText.value = if (useCodedS8) "BLE Coded LR (S8/S2 auto)" else "BLE 1M Extended activo"
 
-            val advInterval = if (_lowPowerMode.value) {
-                AdvertisingSetParameters.INTERVAL_MEDIUM
-            } else {
-                AdvertisingSetParameters.INTERVAL_LOW
+            val advInterval = when {
+                activeTxBoost -> AdvertisingSetParameters.INTERVAL_LOW
+                _lowPowerMode.value -> AdvertisingSetParameters.INTERVAL_HIGH
+                else -> AdvertisingSetParameters.INTERVAL_MEDIUM
+            }
+            val txPower = when {
+                activeTxBoost -> AdvertisingSetParameters.TX_POWER_HIGH
+                _lowPowerMode.value -> AdvertisingSetParameters.TX_POWER_MEDIUM
+                else -> AdvertisingSetParameters.TX_POWER_HIGH
             }
             val params = AdvertisingSetParameters.Builder()
                 .setLegacyMode(false)
                 .setConnectable(false)
                 .setScannable(false)
                 .setInterval(advInterval)
-                .setTxPowerLevel(AdvertisingSetParameters.TX_POWER_HIGH)
+                .setTxPowerLevel(txPower)
                 .setPrimaryPhy(phy)
                 .setSecondaryPhy(phy)
                 .build()
@@ -343,14 +352,19 @@ class BleMeshTransceiver(
     private fun startLegacyAdvertising(initialData: ByteArray = ByteArray(0)) {
         val adv = advertiser ?: return
         runCatching {
-            val advMode = if (_lowPowerMode.value) {
-                AdvertiseSettings.ADVERTISE_MODE_BALANCED
-            } else {
-                AdvertiseSettings.ADVERTISE_MODE_LOW_LATENCY
+            val advMode = when {
+                activeTxBoost -> AdvertiseSettings.ADVERTISE_MODE_LOW_LATENCY
+                _lowPowerMode.value -> AdvertiseSettings.ADVERTISE_MODE_LOW_POWER
+                else -> AdvertiseSettings.ADVERTISE_MODE_BALANCED
+            }
+            val txPower = when {
+                activeTxBoost -> AdvertiseSettings.ADVERTISE_TX_POWER_HIGH
+                _lowPowerMode.value -> AdvertiseSettings.ADVERTISE_TX_POWER_MEDIUM
+                else -> AdvertiseSettings.ADVERTISE_TX_POWER_HIGH
             }
             val settings = AdvertiseSettings.Builder()
                 .setAdvertiseMode(advMode)
-                .setTxPowerLevel(AdvertiseSettings.ADVERTISE_TX_POWER_HIGH)
+                .setTxPowerLevel(txPower)
                 .setConnectable(false)
                 .build()
             val payload = if (initialData.isNotEmpty()) initialData.copyOf(initialData.size.coerceAtMost(MAX_LEGACY_CHUNK_BYTES))
@@ -389,6 +403,20 @@ class BleMeshTransceiver(
         }
     }
 
+    private fun refreshActiveAdvertisingProfile(seedChunk: ByteArray = lastInitialPayload) {
+        if (!hasBlePermissions() || !_isActive.value) return
+        if (seedChunk.isNotEmpty()) lastInitialPayload = seedChunk
+        if (_extendedSupported.value) {
+            startAdvertisingInternal(
+                useCodedS8 = _codedSupported.value,
+                allowLegacyFallback = true,
+                initialData = lastInitialPayload
+            )
+        } else if (isLegacyAdvertising) {
+            updateLegacyAdvertisingData(lastInitialPayload)
+        }
+    }
+
     @SuppressLint("MissingPermission")
     fun setPowerSaveMode(lowPower: Boolean) {
         if (_lowPowerMode.value == lowPower) return
@@ -401,6 +429,7 @@ class BleMeshTransceiver(
             }
             startScanning()
         }
+        refreshActiveAdvertisingProfile()
         val statusSuffix = if (lowPower) " · Eco" else ""
         _statusText.value = when (_phyMode.value) {
             BlePhyMode.CODED_S8_LR -> "BLE Coded LR$statusSuffix"
@@ -418,6 +447,15 @@ class BleMeshTransceiver(
         txPumpJob = scope.launch(Dispatchers.Default) {
             for (chunk in txQueue) {
                 if (!hasBlePermissions() || !_isActive.value) continue
+                txBoostResetJob?.cancel()
+                val transitionedToBoost = if (!activeTxBoost) {
+                    activeTxBoost = true
+                    refreshActiveAdvertisingProfile(chunk)
+                    delay(40L)
+                    true
+                } else {
+                    false
+                }
                 val extSet = activeAdvertisingSet
                 val lowPwr = _lowPowerMode.value
                 val densityExtraMs = when {
@@ -426,11 +464,22 @@ class BleMeshTransceiver(
                     else -> 0L
                 }
                 if (extSet != null) {
-                    runCatching { extSet.setAdvertisingData(buildAdvertiseData(chunk)) }
+                    if (!transitionedToBoost) {
+                        runCatching { extSet.setAdvertisingData(buildAdvertiseData(chunk)) }
+                    }
                     delay((if (lowPwr) EXT_PACING_LOW_POWER_MS else EXT_PACING_MS) + densityExtraMs)
                 } else if (isLegacyAdvertising) {
-                    updateLegacyAdvertisingData(chunk)
+                    if (!transitionedToBoost) {
+                        updateLegacyAdvertisingData(chunk)
+                    }
                     delay((if (lowPwr) LEGACY_PACING_LOW_POWER_MS else LEGACY_PACING_MS) + densityExtraMs)
+                }
+                txBoostResetJob = scope.launch {
+                    delay(1_500L)
+                    if (activeTxBoost) {
+                        activeTxBoost = false
+                        refreshActiveAdvertisingProfile()
+                    }
                 }
             }
         }
@@ -441,14 +490,19 @@ class BleMeshTransceiver(
         val adv = advertiser ?: return
         runCatching {
             adv.stopAdvertising(legacyAdvertiseCallback)
-            val advMode = if (_lowPowerMode.value) {
-                AdvertiseSettings.ADVERTISE_MODE_BALANCED
-            } else {
-                AdvertiseSettings.ADVERTISE_MODE_LOW_LATENCY
+            val advMode = when {
+                activeTxBoost -> AdvertiseSettings.ADVERTISE_MODE_LOW_LATENCY
+                _lowPowerMode.value -> AdvertiseSettings.ADVERTISE_MODE_LOW_POWER
+                else -> AdvertiseSettings.ADVERTISE_MODE_BALANCED
+            }
+            val txPower = when {
+                activeTxBoost -> AdvertiseSettings.ADVERTISE_TX_POWER_HIGH
+                _lowPowerMode.value -> AdvertiseSettings.ADVERTISE_TX_POWER_MEDIUM
+                else -> AdvertiseSettings.ADVERTISE_TX_POWER_HIGH
             }
             val settings = AdvertiseSettings.Builder()
                 .setAdvertiseMode(advMode)
-                .setTxPowerLevel(AdvertiseSettings.ADVERTISE_TX_POWER_HIGH)
+                .setTxPowerLevel(txPower)
                 .setConnectable(false)
                 .build()
             val data = AdvertiseData.Builder()
@@ -485,6 +539,9 @@ class BleMeshTransceiver(
 
     @SuppressLint("MissingPermission")
     fun stop() {
+        txBoostResetJob?.cancel()
+        txBoostResetJob = null
+        activeTxBoost = false
         txPumpJob?.cancel()
         txPumpJob = null
         while (txQueue.tryReceive().isSuccess) { /* drain stale frames */ }

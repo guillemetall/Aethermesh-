@@ -1,5 +1,7 @@
 package com.aethermesh.app.model
 
+import androidx.compose.runtime.Immutable
+
 enum class TransportType(val badgeLabel: String) {
     BLE_S8_LR("vía BLE Coded"),
     BLE_1M("vía BLE 1M"),
@@ -38,6 +40,7 @@ enum class RelayMode(val label: String) {
     SOS_ONLY("Solo SOS")
 }
 
+@Immutable
 data class MeshMessage(
     val id: String,
     val msgId: Int,
@@ -65,6 +68,7 @@ data class MeshMessage(
     val byteSize: Int = 0
 )
 
+@Immutable
 data class MeshTelemetry(
     val nodeIdHex: String = "00000000",
     val alias: String = "Aether-Node",
@@ -91,6 +95,7 @@ data class MeshTelemetry(
     val activeChannelsCount: Int = 1
 )
 
+@Immutable
 data class MeshRadioState(
     val bleActive: Boolean = false,
     val blePhyMode: BlePhyMode = BlePhyMode.INACTIVE,

@@ -65,12 +65,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.aethermesh.app.model.MeshChannel
 import com.aethermesh.app.model.MeshRadioState
 import com.aethermesh.app.model.MeshTelemetry
 import com.aethermesh.app.model.RelayMode
 import com.aethermesh.app.util.PowerAndRomHelper
 import com.example.R
+import kotlinx.coroutines.flow.StateFlow
 import com.example.ui.theme.MeshAmber
 import com.example.ui.theme.MeshAmberContainer
 import com.example.ui.theme.MeshBorder
@@ -89,7 +91,7 @@ import com.example.ui.theme.MeshVoid
 @Composable
 fun NetworkTabView(
     radioState: MeshRadioState,
-    telemetry: MeshTelemetry,
+    telemetryState: StateFlow<MeshTelemetry>,
     activeChannel: MeshChannel,
     onSelectRelayMode: (RelayMode) -> Unit,
     onToggleWebPortal: (Boolean) -> Unit,
@@ -102,6 +104,7 @@ fun NetworkTabView(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val telemetry by telemetryState.collectAsStateWithLifecycle()
     var aliasDraft by remember(telemetry.alias) { mutableStateOf(telemetry.alias) }
     var passDraft by remember(activeChannel.channelHash) { mutableStateOf("") }
 

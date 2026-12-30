@@ -49,6 +49,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -60,10 +63,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.aethermesh.app.media.MediaCompressor
 import com.aethermesh.app.model.DeliveryStatus
 import com.aethermesh.app.model.MeshMessage
 import com.aethermesh.app.model.MeshMessageType
+import com.aethermesh.app.ui.VoicePlaybackUiState
 import com.example.R
 import com.example.ui.theme.MeshBorder
 import com.example.ui.theme.MeshCyan
@@ -78,6 +83,9 @@ import com.example.ui.theme.MeshTextMuted
 import com.example.ui.theme.MeshTextPrimary
 import com.example.ui.theme.MeshTextSecondary
 import com.example.ui.theme.MeshVoid
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -85,8 +93,7 @@ import java.util.Locale
 @Composable
 fun MessageItem(
     message: MeshMessage,
-    playingMessageId: String?,
-    playbackProgress: Float,
+    voicePlaybackState: StateFlow<VoicePlaybackUiState>,
     onToggleVoicePlay: (MeshMessage) -> Unit,
     onPreviewImage: (ByteArray) -> Unit,
     onOpenCompass: (label: String, lat: Double, lon: Double, isSos: Boolean) -> Unit = { _, _, _, _ -> }
@@ -168,8 +175,7 @@ fun MessageItem(
                     MeshMessageType.VOICE_CLIP -> {
                         VoiceClipContent(
                             message = message,
-                            isPlaying = playingMessageId == message.id,
-                            progress = if (playingMessageId == message.id) playbackProgress else 0f,
+                            voicePlaybackState = voicePlaybackState,
                             onTogglePlay = { onToggleVoicePlay(message) }
                         )
                     }
@@ -415,14 +421,23 @@ private fun GpsPinContent(
 @Composable
 private fun VoiceClipContent(
     message: MeshMessage,
-    isPlaying: Boolean,
-    progress: Float,
+    voicePlaybackState: StateFlow<VoicePlaybackUiState>,
     onTogglePlay: () -> Unit
 ) {
     val bars = remember(message.waveform) {
         if (message.waveform.isNotEmpty()) message.waveform else List(18) { 0.28f }
     }
-    val secs = String.format(Locale.US, "%.1fs", message.audioDurationMs / 1000f)
+    val metaText = remember(message.id, message.audioDurationMs, message.byteSize, message.fragmentCount) {
+        val secs = String.format(Locale.US, "%.1fs", message.audioDurationMs / 1000f)
+        "$secs · ${message.byteSize} B · ${message.fragmentCount} frags"
+    }
+    val playback by remember(message.id) {
+        voicePlaybackState
+            .map { if (it.playingMessageId == message.id) it.progress else -1f }
+            .distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = -1f)
+    val isPlaying = playback >= 0f
+    val progress = if (isPlaying) playback else 0f
 
     Row(
         modifier = Modifier
@@ -461,30 +476,34 @@ private fun VoiceClipContent(
                 fontWeight = FontWeight.SemiBold
             )
             Spacer(modifier = Modifier.height(5.dp))
-            Row(
+            Canvas(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(22.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    .height(22.dp)
             ) {
-                bars.forEachIndexed { idx, amp ->
-                    val frac = idx.toFloat() / bars.size.coerceAtLeast(1)
+                val count = bars.size.coerceAtLeast(1)
+                val gap = 2.dp.toPx()
+                val barW = ((size.width - gap * (count - 1)) / count).coerceAtLeast(2f)
+                val radius = CornerRadius(2.dp.toPx(), 2.dp.toPx())
+                val inactiveColor = MeshCyan.copy(alpha = 0.55f)
+                for (idx in 0 until count) {
+                    val amp = bars[idx]
+                    val h = (5.dp.toPx() + (amp * 16.dp.toPx())).coerceAtMost(size.height)
+                    val frac = idx.toFloat() / count
                     val active = isPlaying && frac <= progress
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .height((5 + (amp * 16f)).dp)
-                            .background(
-                                color = if (active) MeshGreen else MeshCyan.copy(alpha = 0.55f),
-                                shape = RoundedCornerShape(2.dp)
-                            )
+                    val x = idx * (barW + gap)
+                    val y = (size.height - h) / 2f
+                    drawRoundRect(
+                        color = if (active) MeshGreen else inactiveColor,
+                        topLeft = Offset(x, y),
+                        size = Size(barW, h),
+                        cornerRadius = radius
                     )
                 }
             }
             Spacer(modifier = Modifier.height(3.dp))
             Text(
-                text = "$secs · ${message.byteSize} B · ${message.fragmentCount} frags",
+                text = metaText,
                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                 color = MeshTextSecondary
             )
@@ -555,13 +574,13 @@ fun EmptyRadarState(
     modifier: Modifier = Modifier
 ) {
     val infinite = rememberInfiniteTransition(label = "radar")
-    val radiusFrac by infinite.animateFloat(
+    val radiusFracState = infinite.animateFloat(
         initialValue = 0.25f,
         targetValue = 1.0f,
         animationSpec = infiniteRepeatable(tween(2200, easing = LinearEasing), RepeatMode.Restart),
         label = "radar_radius"
     )
-    val ringAlpha by infinite.animateFloat(
+    val ringAlphaState = infinite.animateFloat(
         initialValue = 0.55f,
         targetValue = 0.0f,
         animationSpec = infiniteRepeatable(tween(2200, easing = LinearEasing), RepeatMode.Restart),
@@ -592,8 +611,8 @@ fun EmptyRadarState(
                     style = Stroke(width = 1.5f)
                 )
                 drawCircle(
-                    color = MeshCyan.copy(alpha = ringAlpha),
-                    radius = maxR * radiusFrac,
+                    color = MeshCyan.copy(alpha = ringAlphaState.value),
+                    radius = maxR * radiusFracState.value,
                     style = Stroke(width = 3f)
                 )
             }

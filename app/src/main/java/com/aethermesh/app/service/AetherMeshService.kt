@@ -76,7 +76,8 @@ class AetherMeshService : Service() {
         private const val CHANNEL_ID = "aethermesh_radio"
         private const val NOTIFICATION_ID = 5201
         private const val SOS_NOTIFICATION_ID = 5202
-        private const val BEACON_INTERVAL_MS = 6_000L
+        private const val BEACON_INTERVAL_ACTIVE_MS = 12_000L
+        private const val BEACON_INTERVAL_ECO_MS = 25_000L
         private const val PREFS_NAME = "aethermesh_prefs"
         private const val KEY_ALIAS = "node_alias"
         private const val KEY_PASSPHRASE = "public_passphrase"
@@ -130,6 +131,8 @@ class AetherMeshService : Service() {
     private var radiosStarted = false
     @Volatile
     private var isScreenInteractive = true
+    @Volatile
+    private var lastPersistedSignature: Int = 0
 
     private val batteryReceiver = object : BroadcastReceiver() {
         override fun onReceive(ctx: Context?, intent: Intent?) {
@@ -268,18 +271,16 @@ class AetherMeshService : Service() {
     }
 
     @SuppressLint("WakelockTimeout")
-    private fun acquireKeepAliveWakeLock() {
+    private fun acquireShortDispatchWakeLock(durationMs: Long = 4_000L) {
         runCatching {
             val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return
             if (wakeLock == null) {
-                wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "AetherMesh:MeshKeepAlive").apply {
+                wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "AetherMesh:MeshDispatch").apply {
                     setReferenceCounted(false)
                 }
             }
-            if (wakeLock?.isHeld != true) {
-                // Bounded 15-minute wake lock refreshed by the beacon loop
-                wakeLock?.acquire(15L * 60L * 1000L)
-            }
+            // Brief bounded wake lock only while dispatching packets/beacons; allows deep sleep otherwise
+            wakeLock?.acquire(durationMs)
         }
     }
 
@@ -305,7 +306,7 @@ class AetherMeshService : Service() {
     }
 
     fun startAllTransports() {
-        acquireKeepAliveWakeLock()
+        acquireShortDispatchWakeLock()
         bleTransceiver.start(router.buildBeaconPacket().toByteArray())
         wifiDirectTransport.start()
         wifiAwareTransport.start()
@@ -320,13 +321,18 @@ class AetherMeshService : Service() {
         beaconJob?.cancel()
         beaconJob = serviceScope.launch {
             while (isActive) {
-                acquireKeepAliveWakeLock()
+                acquireShortDispatchWakeLock()
                 router.batteryPercent = readRealBatteryPercent()
                 router.broadcastBeacon()
                 refreshSystemPowerStatus()
                 router.refreshTelemetryNow()
                 updateServiceNotification()
-                delay(BEACON_INTERVAL_MS)
+                val nextIntervalMs = if (bleTransceiver.lowPowerMode.value) {
+                    BEACON_INTERVAL_ECO_MS
+                } else {
+                    BEACON_INTERVAL_ACTIVE_MS
+                }
+                delay(nextIntervalMs)
             }
         }
     }
@@ -334,6 +340,7 @@ class AetherMeshService : Service() {
     private fun observeEngineFlows() {
         serviceScope.launch {
             router.outgoingFrames.collect { frame ->
+                acquireShortDispatchWakeLock(4_500L)
                 when (frame) {
                     is AetherMeshRouter.OutgoingFrame.Broadcast -> {
                         val bytes = frame.packet.toByteArray()
@@ -422,7 +429,7 @@ class AetherMeshService : Service() {
 
         serviceScope.launch { router.sosAlerts.collect { alert -> triggerSosFeedback(alert) } }
 
-        serviceScope.launch {
+        serviceScope.launch(Dispatchers.IO) {
             router.messages.collect { msgs ->
                 persistMessages(msgs)
             }
@@ -446,6 +453,15 @@ class AetherMeshService : Service() {
         val saveable = messages
             .filter { it.type != MeshMessageType.SYSTEM && it.type != MeshMessageType.VOICE_CLIP && it.type != MeshMessageType.IMAGE_MICRO }
             .takeLast(MAX_PERSISTED_MESSAGES)
+        var sig = saveable.size
+        for (m in saveable) {
+            sig = 31 * sig + m.id.hashCode()
+            sig = 31 * sig + m.status.ordinal
+            sig = 31 * sig + m.hopCount
+        }
+        if (sig == lastPersistedSignature) return
+        lastPersistedSignature = sig
+
         val arr = JSONArray()
         saveable.forEach { m ->
             arr.put(

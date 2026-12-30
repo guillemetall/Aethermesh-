@@ -46,7 +46,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aethermesh.app.model.BlePhyMode
 import com.aethermesh.app.model.MeshRadioState
-import com.aethermesh.app.model.MeshTelemetry
 import com.example.R
 import com.example.ui.theme.MeshBorder
 import com.example.ui.theme.MeshCyan
@@ -63,7 +62,8 @@ import com.example.ui.theme.MeshTextSecondary
 @Composable
 fun AetherTopBar(
     radioState: MeshRadioState,
-    telemetry: MeshTelemetry,
+    nodeAlias: String,
+    nodeIdHex: String,
     onSosClick: () -> Unit,
     onToolsClick: () -> Unit,
     modifier: Modifier = Modifier
@@ -104,7 +104,7 @@ fun AetherTopBar(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = "${telemetry.alias} · ${telemetry.nodeIdHex.take(6)}",
+                        text = "$nodeAlias · ${nodeIdHex.take(6)}",
                         style = MaterialTheme.typography.labelSmall,
                         color = MeshCyan,
                         maxLines = 1,
