@@ -447,5 +447,25 @@ class AetherProtocolTest {
         assertFalse(com.aethermesh.app.util.PowerAndRomHelper.isValidHttpsUrl("https://localhost"))
         assertFalse(com.aethermesh.app.util.PowerAndRomHelper.isValidHttpsUrl(""))
     }
+
+    @Test
+    fun powerAndRomHelper_resolvesGitHubReleasesApiAndComparesVersions() {
+        assertEquals(
+            "https://api.github.com/repos/guillemetall/Aethermesh-/releases/latest",
+            com.aethermesh.app.util.PowerAndRomHelper.githubLatestReleaseApiUrl("https://github.com/guillemetall/Aethermesh-/releases")
+        )
+        assertEquals(
+            "https://api.github.com/repos/guillemetall/Aethermesh-/releases/latest",
+            com.aethermesh.app.util.PowerAndRomHelper.githubLatestReleaseApiUrl("https://github.com/guillemetall/Aethermesh-")
+        )
+        assertNull(
+            com.aethermesh.app.util.PowerAndRomHelper.githubLatestReleaseApiUrl("https://example.com/guillemetall/Aethermesh-")
+        )
+
+        assertTrue(com.aethermesh.app.util.PowerAndRomHelper.isRemoteVersionNewer("v1.1.0", "1.0"))
+        assertTrue(com.aethermesh.app.util.PowerAndRomHelper.isRemoteVersionNewer("1.0.1", "1.0"))
+        assertFalse(com.aethermesh.app.util.PowerAndRomHelper.isRemoteVersionNewer("v1.0", "1.0"))
+        assertFalse(com.aethermesh.app.util.PowerAndRomHelper.isRemoteVersionNewer("v0.9.5", "1.0"))
+    }
 }
 

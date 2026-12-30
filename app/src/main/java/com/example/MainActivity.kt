@@ -20,6 +20,7 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.lifecycleScope
 import com.aethermesh.app.crypto.KeystoreVault
 import com.aethermesh.app.media.QrCodeHelper
 import com.aethermesh.app.service.AetherMeshService
@@ -28,6 +29,9 @@ import com.aethermesh.app.ui.AetherMeshViewModel
 import com.aethermesh.app.util.ErrorLogStore
 import com.aethermesh.app.util.PowerAndRomHelper
 import com.example.ui.theme.AetherMeshTheme
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
 
@@ -85,8 +89,9 @@ class MainActivity : ComponentActivity() {
         ActivityResultContracts.PickVisualMedia()
     ) { uri ->
         if (uri == null) return@registerForActivityResult
-        decodeBitmapFromUri(uri)?.let { bmp ->
-            meshViewModel.sendMicroImageBitmap(bmp)
+        lifecycleScope.launch {
+            val bmp = withContext(Dispatchers.IO) { decodeBitmapFromUri(uri) }
+            if (bmp != null) meshViewModel.sendMicroImageBitmap(bmp)
         }
     }
 
@@ -104,12 +109,18 @@ class MainActivity : ComponentActivity() {
         ActivityResultContracts.PickVisualMedia()
     ) { uri ->
         if (uri == null) return@registerForActivityResult
-        val bmp = decodeBitmapFromUri(uri)
-        val decoded = bmp?.let { QrCodeHelper.decodeQrFromBitmap(it) }
-        if (decoded != null) {
-            meshViewModel.joinChannelFromQr(decoded)
-        } else {
-            meshViewModel.showToast("No se detectó un código QR válido en la imagen")
+        lifecycleScope.launch {
+            val decoded = withContext(Dispatchers.IO) {
+                val bmp = decodeBitmapFromUri(uri) ?: return@withContext null
+                val res = QrCodeHelper.decodeQrFromBitmap(bmp)
+                bmp.recycle()
+                res
+            }
+            if (decoded != null) {
+                meshViewModel.joinChannelFromQr(decoded)
+            } else {
+                meshViewModel.showToast("No se detectó un código QR válido en la imagen")
+            }
         }
     }
 
@@ -118,11 +129,17 @@ class MainActivity : ComponentActivity() {
         ActivityResultContracts.TakePicturePreview()
     ) { bitmap ->
         if (bitmap == null) return@registerForActivityResult
-        val decoded = QrCodeHelper.decodeQrFromBitmap(bitmap)
-        if (decoded != null) {
-            meshViewModel.joinChannelFromQr(decoded)
-        } else {
-            meshViewModel.showToast("No se detectó un código QR válido en la foto")
+        lifecycleScope.launch {
+            val decoded = withContext(Dispatchers.Default) {
+                val res = QrCodeHelper.decodeQrFromBitmap(bitmap)
+                bitmap.recycle()
+                res
+            }
+            if (decoded != null) {
+                meshViewModel.joinChannelFromQr(decoded)
+            } else {
+                meshViewModel.showToast("No se detectó un código QR válido en la foto")
+            }
         }
     }
 

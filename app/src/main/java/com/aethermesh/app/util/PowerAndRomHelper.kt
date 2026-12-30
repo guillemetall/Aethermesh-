@@ -269,6 +269,93 @@ object PowerAndRomHelper {
         }.getOrDefault(false)
     }
 
+    sealed class GitHubReleaseCheckResult {
+        data class UpdateAvailable(val tagName: String, val releaseUrl: String, val notes: String) : GitHubReleaseCheckResult()
+        data class UpToDate(val latestTag: String, val releaseUrl: String) : GitHubReleaseCheckResult()
+        data class NoReleasesYet(val releasesUrl: String) : GitHubReleaseCheckResult()
+        data class NetworkUnavailable(val fallbackUrl: String) : GitHubReleaseCheckResult()
+    }
+
+    private val GITHUB_SEGMENT_REGEX = Regex("^[A-Za-z0-9_.-]+$")
+
+    fun githubLatestReleaseApiUrl(httpsUrl: String): String? {
+        if (!isValidHttpsUrl(httpsUrl)) return null
+        return runCatching {
+            val uri = java.net.URI(httpsUrl.trim())
+            val host = uri.host?.lowercase() ?: return null
+            if (host != "github.com" && host != "www.github.com") return null
+            val segments = uri.path.orEmpty().trim('/').split('/').filter { it.isNotEmpty() }
+            if (segments.size < 2) return null
+            val owner = segments[0]
+            val repo = segments[1].removeSuffix(".git")
+            if (!GITHUB_SEGMENT_REGEX.matches(owner) || !GITHUB_SEGMENT_REGEX.matches(repo)) return null
+            "https://api.github.com/repos/$owner/$repo/releases/latest"
+        }.getOrNull()
+    }
+
+    fun isRemoteVersionNewer(remoteTag: String, localVersion: String): Boolean {
+        fun parseParts(raw: String): List<Int> {
+            val cleaned = raw.trim()
+                .removePrefix("v")
+                .removePrefix("V")
+                .substringBefore('-')
+                .substringBefore('+')
+            if (cleaned.isEmpty()) return emptyList()
+            return cleaned.split('.').map { part ->
+                part.takeWhile { it.isDigit() }.toIntOrNull() ?: 0
+            }
+        }
+        val remote = parseParts(remoteTag)
+        val local = parseParts(localVersion)
+        if (remote.isEmpty()) return false
+        val maxLen = maxOf(remote.size, local.size)
+        for (i in 0 until maxLen) {
+            val r = remote.getOrElse(i) { 0 }
+            val l = local.getOrElse(i) { 0 }
+            if (r != l) return r > l
+        }
+        return false
+    }
+
+    fun checkLatestGitHubRelease(updatesPageUrl: String, installedVersion: String): GitHubReleaseCheckResult {
+        val cleanUrl = updatesPageUrl.trim()
+        val apiUrl = githubLatestReleaseApiUrl(cleanUrl)
+            ?: return GitHubReleaseCheckResult.NetworkUnavailable(cleanUrl)
+        return runCatching {
+            val conn = (java.net.URL(apiUrl).openConnection() as java.net.HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 5_000
+                readTimeout = 5_000
+                instanceFollowRedirects = false
+                setRequestProperty("Accept", "application/vnd.github+json")
+                setRequestProperty("User-Agent", "AetherMesh-Android/$installedVersion")
+            }
+            try {
+                val code = conn.responseCode
+                if (code == 404) {
+                    return GitHubReleaseCheckResult.NoReleasesYet(cleanUrl)
+                }
+                if (code !in 200..299) {
+                    return GitHubReleaseCheckResult.NetworkUnavailable(cleanUrl)
+                }
+                val body = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                val json = org.json.JSONObject(body)
+                val tag = json.optString("tag_name", "").trim()
+                val htmlUrl = json.optString("html_url", "").trim().takeIf { isValidHttpsUrl(it) } ?: cleanUrl
+                val notes = json.optString("body", "").trim().take(420)
+                if (tag.isNotEmpty() && isRemoteVersionNewer(tag, installedVersion)) {
+                    GitHubReleaseCheckResult.UpdateAvailable(tag, htmlUrl, notes)
+                } else {
+                    GitHubReleaseCheckResult.UpToDate(tag.ifEmpty { installedVersion }, htmlUrl)
+                }
+            } finally {
+                conn.disconnect()
+            }
+        }.getOrElse {
+            GitHubReleaseCheckResult.NetworkUnavailable(cleanUrl)
+        }
+    }
+
     private const val PREFS_ONBOARDING = "aethermesh_onboarding_prefs"
     private const val KEY_MINIGUIDE_SEEN = "miniguide_seen_v1"
 

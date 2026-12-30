@@ -20,6 +20,7 @@ import com.aethermesh.app.ui.components.CompassTarget
 import com.aethermesh.app.util.DeviceCapabilities
 import com.aethermesh.app.util.ErrorLogEntry
 import com.aethermesh.app.util.ErrorLogStore
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -30,6 +31,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 enum class AetherTab(val label: String) {
     CHAT("Chat"),
@@ -155,9 +157,12 @@ class AetherMeshViewModel : ViewModel() {
                 radioState = service.radioState.value,
                 nodeAlias = initialTel.alias,
                 nodeIdHex = initialTel.nodeIdHex,
-                imageConfig = service.imageConfig.value,
-                deviceCapabilities = service.inspectDeviceCapabilities()
+                imageConfig = service.imageConfig.value
             )
+        }
+        observerJobs += viewModelScope.launch(Dispatchers.Default) {
+            val caps = service.inspectDeviceCapabilities()
+            _uiState.update { it.copy(deviceCapabilities = caps) }
         }
 
         observerJobs += viewModelScope.launch {
@@ -222,13 +227,13 @@ class AetherMeshViewModel : ViewModel() {
         }
         observerJobs += viewModelScope.launch {
             service.radioState.collect { radio ->
-                _uiState.update { current ->
-                    val caps = if (current.radioState.bluetoothRadioEnabled != radio.bluetoothRadioEnabled) {
-                        service.inspectDeviceCapabilities()
-                    } else {
-                        current.deviceCapabilities
+                val btChanged = _uiState.value.radioState.bluetoothRadioEnabled != radio.bluetoothRadioEnabled
+                _uiState.update { it.copy(radioState = radio) }
+                if (btChanged) {
+                    launch(Dispatchers.Default) {
+                        val caps = service.inspectDeviceCapabilities()
+                        _uiState.update { it.copy(deviceCapabilities = caps) }
                     }
-                    current.copy(radioState = radio, deviceCapabilities = caps)
                 }
             }
         }
@@ -280,11 +285,12 @@ class AetherMeshViewModel : ViewModel() {
     fun onPermissionsUpdated(missingCount: Int) {
         val svc = boundService
         svc?.refreshSystemPowerStatus()
-        _uiState.update {
-            it.copy(
-                missingPermissionsCount = missingCount,
-                deviceCapabilities = svc?.inspectDeviceCapabilities() ?: it.deviceCapabilities
-            )
+        _uiState.update { it.copy(missingPermissionsCount = missingCount) }
+        if (svc != null) {
+            viewModelScope.launch(Dispatchers.Default) {
+                val caps = svc.inspectDeviceCapabilities()
+                _uiState.update { it.copy(deviceCapabilities = caps) }
+            }
         }
         if (missingCount == 0) {
             svc?.startAllTransports()
@@ -295,7 +301,10 @@ class AetherMeshViewModel : ViewModel() {
         val svc = boundService ?: return
         svc.refreshSystemPowerStatus()
         svc.router.refreshTelemetryNow()
-        _uiState.update { it.copy(deviceCapabilities = svc.inspectDeviceCapabilities()) }
+        viewModelScope.launch(Dispatchers.Default) {
+            val caps = svc.inspectDeviceCapabilities()
+            _uiState.update { it.copy(deviceCapabilities = caps) }
+        }
         if (_uiState.value.missingPermissionsCount == 0) {
             svc.startAllTransports()
         }
@@ -394,7 +403,11 @@ class AetherMeshViewModel : ViewModel() {
         }
         val modeLabel = if (_uiState.value.imageConfig.useColor) "Color" else "B/N"
         viewModelScope.launch {
-            val (ok, bytes) = svc.sendCompressedImage(bitmap, peerId)
+            val (ok, bytes) = withContext(Dispatchers.Default) {
+                val res = svc.sendCompressedImage(bitmap, peerId)
+                bitmap.recycle()
+                res
+            }
             if (ok) {
                 val label = if (bytes > 5_000) "Imagen HD Wi-Fi ($modeLabel)" else "Imagen WEBP ($modeLabel)"
                 showToast("$label enviada ($bytes B)")
@@ -423,14 +436,17 @@ class AetherMeshViewModel : ViewModel() {
 
     fun stopVoiceRecordingAndSend() {
         val svc = boundService ?: return
-        val peerId = _uiState.value.selectedPeerId ?: run {
-            svc.voiceCodec.stopRecording()
-            return
+        val peerId = _uiState.value.selectedPeerId
+        viewModelScope.launch {
+            if (peerId == null) {
+                withContext(Dispatchers.Default) { svc.voiceCodec.stopRecording() }
+                return@launch
+            }
+            val mode = svc.resolveBitrateModeForPeer(peerId)
+            val clip = withContext(Dispatchers.Default) { svc.voiceCodec.stopRecording() } ?: return@launch
+            svc.router.sendVoiceClip(clip.encodedBytes, clip.durationMs, clip.waveform, peerId)
+            showToast("Nota ${mode.shortLabel} enviada (${clip.encodedBytes.size} B)")
         }
-        val mode = svc.resolveBitrateModeForPeer(peerId)
-        val clip = svc.voiceCodec.stopRecording() ?: return
-        svc.router.sendVoiceClip(clip.encodedBytes, clip.durationMs, clip.waveform, peerId)
-        showToast("Nota ${mode.shortLabel} enviada (${clip.encodedBytes.size} B)")
     }
 
     fun toggleVoicePlayback(message: MeshMessage) {

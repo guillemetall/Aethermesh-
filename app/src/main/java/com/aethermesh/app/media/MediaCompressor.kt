@@ -841,14 +841,14 @@ class AudioVoiceCodec(
         }
         stopPlayback()
         if (encodedBytes == null || encodedBytes.isEmpty()) return
-        val pcm8k = decodeVoiceTo8k(encodedBytes)
-        if (pcm8k.isEmpty()) return
 
         _playingMessageId.value = messageId
         _playbackProgress.value = 0f
 
         playJob = scope.launch(Dispatchers.IO) {
             runCatching {
+                val pcm8k = decodeVoiceTo8k(encodedBytes)
+                if (pcm8k.isEmpty()) return@launch
                 val minBuf = AudioTrack.getMinBufferSize(CAPTURE_SAMPLE_RATE, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT).coerceAtLeast(pcm8k.size * 2)
                 val track = AudioTrack.Builder()
                     .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())

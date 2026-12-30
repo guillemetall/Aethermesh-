@@ -190,11 +190,13 @@ class AetherMeshRouter(
                             emitSystemMessage("ID efímero rotado a ${AetherCrypto.formatShortId(crypto.ephemeralNodeId)}")
                             broadcastBeacon()
                         }
-                        _telemetry.value = buildTelemetry()
+                        val nextTel = buildTelemetry()
+                        if (nextTel != _telemetry.value) _telemetry.value = nextTel
                     } catch (ce: CancellationException) {
                         throw ce
                     } catch (_: Throwable) {
-                        _telemetry.value = buildTelemetry()
+                        val nextTel = buildTelemetry()
+                        if (nextTel != _telemetry.value) _telemetry.value = nextTel
                     }
                 }
             }
@@ -206,9 +208,8 @@ class AetherMeshRouter(
                     if (frame != null) {
                         txCount.incrementAndGet()
                         _outgoingFrames.tryEmit(frame)
-                        _telemetry.value = buildTelemetry()
                     } else {
-                        delay(35L)
+                        delay(45L)
                     }
                 }
             }
@@ -227,6 +228,13 @@ class AetherMeshRouter(
 
     fun refreshTelemetryNow() {
         _telemetry.value = buildTelemetry()
+    }
+
+    private fun maybeEmitTelemetryOnRx() {
+        if (maintenanceJob?.isActive != true) {
+            val next = buildTelemetry()
+            if (next != _telemetry.value) _telemetry.value = next
+        }
     }
 
     fun setRelayMode(mode: RelayMode) {
@@ -824,7 +832,6 @@ class AetherMeshRouter(
 
         if (!recordSeen(hash)) {
             deduplicatedCount.incrementAndGet()
-            _telemetry.value = buildTelemetry()
             return
         }
 
@@ -862,7 +869,7 @@ class AetherMeshRouter(
             } else if ((isBridgeRelayEnabled || packet.isSosPriority) && packet.ttl > 1) {
                 scheduleSmartRelay(packet, rssi, isBlindBridge = true)
             }
-            _telemetry.value = buildTelemetry()
+            maybeEmitTelemetryOnRx()
             return
         }
 
@@ -918,8 +925,7 @@ class AetherMeshRouter(
                 scheduleSmartRelay(packet, rssi, isBlindBridge = !isForUs)
             }
         }
-
-        _telemetry.value = buildTelemetry()
+        maybeEmitTelemetryOnRx()
     }
 
     private fun sendSingleFragmentAck(packet: AetherPacket) {
@@ -1229,7 +1235,6 @@ class AetherMeshRouter(
                 if (isBlindBridge) bridgeRelayedCount.incrementAndGet()
                 txCount.incrementAndGet()
                 _outgoingFrames.tryEmit(frame)
-                _telemetry.value = buildTelemetry()
             } else if (relayPacket.priorityLevel() <= 1) {
                 forwardedCount.incrementAndGet()
                 if (isBlindBridge) bridgeRelayedCount.incrementAndGet()

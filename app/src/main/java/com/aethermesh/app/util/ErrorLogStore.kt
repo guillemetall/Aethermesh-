@@ -5,7 +5,9 @@ import android.util.Log
 import androidx.compose.runtime.Immutable
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -14,9 +16,11 @@ import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
-import java.text.SimpleDateFormat
-import java.util.Date
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 
 @Immutable
 data class ErrorLogEntry(
@@ -26,26 +30,37 @@ data class ErrorLogEntry(
     val message: String
 ) {
     fun formattedLine(): String {
-        val fmt = SimpleDateFormat("MM-dd HH:mm:ss", Locale.US)
-        return "[${fmt.format(Date(timestampMs))}] $level/$tag: $message"
+        val ts = TIME_FMT.format(Instant.ofEpochMilli(timestampMs).atZone(ZoneId.systemDefault()))
+        return "[$ts] $level/$tag: $message"
+    }
+
+    companion object {
+        private val TIME_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("MM-dd HH:mm:ss", Locale.US)
     }
 }
 
 /**
  * Privacy-safe offline ring-buffer error and crash logger.
- * Persists up to 80 recent entries in app-private storage without logging keys or message payloads.
+ * Coalesces rapid duplicate warnings and debounces disk writes to avoid I/O churn.
  */
 object ErrorLogStore {
     private const val FILE_NAME = "aether_error_log.json"
     private const val MAX_ENTRIES = 80
+    private const val DUPLICATE_WINDOW_MS = 10_000L
+    private const val PERSIST_DEBOUNCE_MS = 750L
+
     private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val fileLock = Any()
+    private val recentEventTimestamps = ConcurrentHashMap<String, Long>()
 
     @Volatile
     private var logFile: File? = null
 
     @Volatile
     private var crashHandlerInstalled = false
+
+    @Volatile
+    private var persistJob: Job? = null
 
     private val _entries = MutableStateFlow<List<ErrorLogEntry>>(emptyList())
     val entries: StateFlow<List<ErrorLogEntry>> = _entries.asStateFlow()
@@ -93,16 +108,38 @@ object ErrorLogStore {
     }
 
     fun record(level: String, tag: String, message: String) {
+        val cleanLevel = level.take(8)
+        val cleanTag = sanitize(tag, 32)
+        val cleanMsg = sanitize(message, 260)
+        val now = System.currentTimeMillis()
+        if (cleanLevel != "CRASH") {
+            val dedupKey = "$cleanLevel|$cleanTag|$cleanMsg"
+            val lastSeen = recentEventTimestamps[dedupKey]
+            if (lastSeen != null && (now - lastSeen) < DUPLICATE_WINDOW_MS) {
+                return
+            }
+            recentEventTimestamps[dedupKey] = now
+            if (recentEventTimestamps.size > 64) {
+                recentEventTimestamps.entries.removeIf { (now - it.value) > DUPLICATE_WINDOW_MS }
+            }
+        }
         val entry = ErrorLogEntry(
-            timestampMs = System.currentTimeMillis(),
-            level = level.take(8),
-            tag = sanitize(tag, 32),
-            message = sanitize(message, 260)
+            timestampMs = now,
+            level = cleanLevel,
+            tag = cleanTag,
+            message = cleanMsg
         )
         _entries.update { current -> (current + entry).takeLast(MAX_ENTRIES) }
+        schedulePersist()
+    }
+
+    private fun schedulePersist() {
         val target = logFile ?: return
-        val snapshot = _entries.value
-        ioScope.launch { persistToDisk(target, snapshot) }
+        persistJob?.cancel()
+        persistJob = ioScope.launch {
+            delay(PERSIST_DEBOUNCE_MS)
+            persistToDisk(target, _entries.value)
+        }
     }
 
     private fun recordSync(context: Context, level: String, tag: String, message: String) {
@@ -118,6 +155,8 @@ object ErrorLogStore {
     }
 
     fun clear() {
+        persistJob?.cancel()
+        recentEventTimestamps.clear()
         _entries.value = emptyList()
         val target = logFile ?: return
         ioScope.launch {

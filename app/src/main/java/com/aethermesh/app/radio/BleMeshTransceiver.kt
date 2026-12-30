@@ -40,6 +40,7 @@ import java.nio.ByteBuffer
 import java.security.SecureRandom
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Pure-Kotlin BLE chunk fragmenter & MAC-independent reassembler.
@@ -54,6 +55,7 @@ class BleChunkAssembler(
         const val FRAG_HEADER_SIZE = 5
         const val MAX_CHUNKS = 64
         const val MAX_ACTIVE_REASSEMBLIES = 64
+        private const val PRUNE_INTERVAL_MS = 2_000L
     }
 
     private data class ReassemblyBuffer(
@@ -64,6 +66,7 @@ class BleChunkAssembler(
 
     private val tagCounter = AtomicInteger((SecureRandom().nextInt(0xFFFE) + 1))
     private val reassemblyMap = ConcurrentHashMap<Long, ReassemblyBuffer>()
+    private val lastPruneMs = AtomicLong(0L)
 
     fun fragmentPacket(packet: ByteArray, maxChunkPayload: Int): List<ByteArray> {
         val tag = ((tagCounter.getAndIncrement() - 1) % 0xFFFF) + 1
@@ -97,7 +100,10 @@ class BleChunkAssembler(
         if (total == 1) return payload
 
         val key = (tag.toLong() shl 8) or total.toLong()
-        reassemblyMap.entries.removeIf { nowMs - it.value.createdAtMs > reassemblyTimeoutMs }
+        val prevPrune = lastPruneMs.get()
+        if (nowMs - prevPrune >= PRUNE_INTERVAL_MS && lastPruneMs.compareAndSet(prevPrune, nowMs)) {
+            reassemblyMap.entries.removeIf { nowMs - it.value.createdAtMs > reassemblyTimeoutMs }
+        }
         val reassembly = reassemblyMap[key] ?: run {
             if (reassemblyMap.size >= MAX_ACTIVE_REASSEMBLIES) {
                 reassemblyMap.entries.minByOrNull { it.value.createdAtMs }?.key?.let { reassemblyMap.remove(it) }
@@ -142,6 +148,7 @@ class BleMeshTransceiver(
         private const val LEGACY_PACING_MS = 110L
         private const val LEGACY_PACING_LOW_POWER_MS = 190L
         private const val REASSEMBLY_TIMEOUT_MS = 10_000L
+        private const val ADV_STOP_SETTLE_MS = 35L
     }
 
     private val bluetoothManager = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
@@ -173,15 +180,33 @@ class BleMeshTransceiver(
     @Volatile
     private var neighborCount: Int = 0
 
-    @Volatile
-    private var activeTxBoost: Boolean = false
-    private var txBoostResetJob: Job? = null
+    private val advLock = Any()
 
+    @Volatile
     private var activeAdvertisingSet: AdvertisingSet? = null
+
+    @Volatile
+    private var activeAdvSetCallback: AdvertisingSetCallback? = null
+
+    @Volatile
+    private var activeLegacyCallback: AdvertiseCallback? = null
+
+    @Volatile
     private var isLegacyAdvertising = false
+
+    @Volatile
+    private var advStartInFlight = false
+
+    @Volatile
     private var isScanning = false
+
+    @Volatile
     private var receiverRegistered = false
+
+    @Volatile
     private var lastInitialPayload: ByteArray = ByteArray(0)
+
+    private var restartAdvJob: Job? = null
     private val chunkAssembler = BleChunkAssembler(REASSEMBLY_TIMEOUT_MS)
     private val txQueue = Channel<ByteArray>(capacity = 128)
     private var txPumpJob: Job? = null
@@ -197,48 +222,9 @@ class BleMeshTransceiver(
                 }
                 BluetoothAdapter.STATE_TURNING_OFF, BluetoothAdapter.STATE_OFF -> {
                     _bluetoothEnabled.value = false
-                    activeAdvertisingSet = null
-                    isLegacyAdvertising = false
-                    isScanning = false
-                    _isActive.value = false
-                    _phyMode.value = BlePhyMode.INACTIVE
-                    _statusText.value = "Bluetooth apagado"
+                    clearRadioState("Bluetooth apagado")
                 }
             }
-        }
-    }
-
-    private val advertisingSetCallback = object : AdvertisingSetCallback() {
-        override fun onAdvertisingSetStarted(advertisingSet: AdvertisingSet?, txPower: Int, status: Int) {
-            if (status == ADVERTISE_SUCCESS && advertisingSet != null) {
-                activeAdvertisingSet = advertisingSet
-                _isActive.value = true
-            } else {
-                if (_phyMode.value == BlePhyMode.CODED_S8_LR) {
-                    startAdvertisingInternal(useCodedS8 = false, allowLegacyFallback = true)
-                } else {
-                    startLegacyAdvertising()
-                }
-            }
-        }
-
-        override fun onAdvertisingSetStopped(advertisingSet: AdvertisingSet?) {
-            activeAdvertisingSet = null
-        }
-    }
-
-    private val legacyAdvertiseCallback = object : AdvertiseCallback() {
-        override fun onStartSuccess(settingsInEffect: AdvertiseSettings?) {
-            isLegacyAdvertising = true
-            _isActive.value = true
-            _phyMode.value = BlePhyMode.LEGACY_1M
-            _statusText.value = "BLE 1M Legacy activo"
-        }
-
-        override fun onStartFailure(errorCode: Int) {
-            isLegacyAdvertising = false
-            _statusText.value = "BLE ADV err $errorCode"
-            ErrorLogStore.recordWarn(TAG, "Legacy BLE advertise failed: code=$errorCode")
         }
     }
 
@@ -247,8 +233,13 @@ class BleMeshTransceiver(
         override fun onBatchScanResults(results: MutableList<ScanResult>) = results.forEach { handleScanResult(it) }
         override fun onScanFailed(errorCode: Int) {
             isScanning = false
-            _statusText.value = "BLE Scan err $errorCode"
-            ErrorLogStore.recordWarn(TAG, "BLE scan failed: code=$errorCode")
+            // SCAN_FAILED_ALREADY_STARTED = 1 is benign if scan was already active
+            if (errorCode != SCAN_FAILED_ALREADY_STARTED) {
+                _statusText.value = "BLE Scan err $errorCode"
+                ErrorLogStore.recordWarn(TAG, "BLE scan failed: code=$errorCode")
+            } else {
+                isScanning = true
+            }
         }
     }
 
@@ -279,10 +270,24 @@ class BleMeshTransceiver(
         }
     }
 
+    private fun clearRadioState(reasonText: String) {
+        synchronized(advLock) {
+            activeAdvertisingSet = null
+            activeAdvSetCallback = null
+            activeLegacyCallback = null
+            isLegacyAdvertising = false
+            advStartInFlight = false
+            isScanning = false
+        }
+        _isActive.value = false
+        _phyMode.value = BlePhyMode.INACTIVE
+        _statusText.value = reasonText
+    }
+
     fun refreshBluetoothState() {
         val enabled = (bluetoothAdapter?.isEnabled == true)
         _bluetoothEnabled.value = enabled
-        if (enabled && !_isActive.value && hasBlePermissions()) {
+        if (enabled && !_isActive.value && !advStartInFlight && hasBlePermissions()) {
             start(lastInitialPayload)
         }
     }
@@ -295,26 +300,23 @@ class BleMeshTransceiver(
 
         val adapter = bluetoothAdapter ?: run {
             _bluetoothEnabled.value = false
-            _isActive.value = false
-            _phyMode.value = BlePhyMode.INACTIVE
-            _statusText.value = "Sin adaptador BLE"
+            clearRadioState("Sin adaptador BLE")
             return
         }
         _bluetoothEnabled.value = adapter.isEnabled
         if (!hasBlePermissions()) {
-            _isActive.value = false
-            _phyMode.value = BlePhyMode.INACTIVE
-            _statusText.value = "Permisos BLE pendientes"
+            clearRadioState("Permisos BLE pendientes")
             return
         }
         if (!adapter.isEnabled) {
-            _isActive.value = false
-            _phyMode.value = BlePhyMode.INACTIVE
-            _statusText.value = "Bluetooth apagado"
+            clearRadioState("Bluetooth apagado")
             return
         }
-        if (_isActive.value && isScanning && (activeAdvertisingSet != null || isLegacyAdvertising)) {
-            return
+        synchronized(advLock) {
+            if (advStartInFlight || (_isActive.value && isScanning && (activeAdvertisingSet != null || isLegacyAdvertising))) {
+                return
+            }
+            advStartInFlight = true
         }
 
         val extOk = adapter.isLeExtendedAdvertisingSupported
@@ -324,31 +326,112 @@ class BleMeshTransceiver(
 
         startScanning()
         startTxPump()
-        if (extOk) {
-            startAdvertisingInternal(useCodedS8 = codedOk, allowLegacyFallback = true, initialData = lastInitialPayload)
-        } else {
-            startLegacyAdvertising(lastInitialPayload)
+        scheduleAdvertisingRestart(
+            useExtended = extOk,
+            useCodedS8 = codedOk,
+            initialData = lastInitialPayload
+        )
+    }
+
+    private fun scheduleAdvertisingRestart(
+        useExtended: Boolean,
+        useCodedS8: Boolean,
+        initialData: ByteArray
+    ) {
+        restartAdvJob?.cancel()
+        restartAdvJob = scope.launch(Dispatchers.Default) {
+            stopCurrentAdvertisingLocked()
+            delay(ADV_STOP_SETTLE_MS)
+            if (!hasBlePermissions() || bluetoothAdapter?.isEnabled != true) {
+                synchronized(advLock) { advStartInFlight = false }
+                return@launch
+            }
+            if (useExtended) {
+                startAdvertisingInternal(useCodedS8 = useCodedS8, allow1MFallback = true, initialData = initialData)
+            } else {
+                startLegacyAdvertising(initialData)
+            }
         }
     }
 
     @SuppressLint("MissingPermission")
-    private fun startAdvertisingInternal(useCodedS8: Boolean, allowLegacyFallback: Boolean, initialData: ByteArray = ByteArray(0)) {
-        val adv = advertiser ?: return
-        runCatching {
-            activeAdvertisingSet?.let { adv.stopAdvertisingSet(advertisingSetCallback) }
-            val phy = if (useCodedS8) BluetoothDevice.PHY_LE_CODED else BluetoothDevice.PHY_LE_1M
-            _phyMode.value = if (useCodedS8) BlePhyMode.CODED_S8_LR else BlePhyMode.LEGACY_1M
-            _statusText.value = if (useCodedS8) "BLE Coded LR (S8/S2 auto)" else "BLE 1M Extended activo"
-
-            val advInterval = when {
-                activeTxBoost -> AdvertisingSetParameters.INTERVAL_LOW
-                _lowPowerMode.value -> AdvertisingSetParameters.INTERVAL_HIGH
-                else -> AdvertisingSetParameters.INTERVAL_MEDIUM
+    private fun stopCurrentAdvertisingLocked() {
+        val adv = advertiser
+        synchronized(advLock) {
+            activeAdvSetCallback?.let { cb ->
+                runCatching { adv?.stopAdvertisingSet(cb) }
             }
-            val txPower = when {
-                activeTxBoost -> AdvertisingSetParameters.TX_POWER_HIGH
-                _lowPowerMode.value -> AdvertisingSetParameters.TX_POWER_MEDIUM
-                else -> AdvertisingSetParameters.TX_POWER_HIGH
+            activeAdvSetCallback = null
+            activeAdvertisingSet = null
+
+            activeLegacyCallback?.let { cb ->
+                runCatching { adv?.stopAdvertising(cb) }
+            }
+            activeLegacyCallback = null
+            isLegacyAdvertising = false
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun startAdvertisingInternal(
+        useCodedS8: Boolean,
+        allow1MFallback: Boolean,
+        initialData: ByteArray = ByteArray(0)
+    ) {
+        val adv = advertiser ?: run {
+            synchronized(advLock) { advStartInFlight = false }
+            return
+        }
+        // Always allocate a fresh AdvertisingSetCallback so Android never throws
+        // IllegalArgumentException("callback instance already associated with advertising")
+        val callback = object : AdvertisingSetCallback() {
+            override fun onAdvertisingSetStarted(advertisingSet: AdvertisingSet?, txPower: Int, status: Int) {
+                synchronized(advLock) {
+                    if (activeAdvSetCallback !== this) {
+                        // Stale callback from an older superseded start; stop silently
+                        advertisingSet?.let { runCatching { adv.stopAdvertisingSet(this) } }
+                        return
+                    }
+                    if (status == ADVERTISE_SUCCESS && advertisingSet != null) {
+                        activeAdvertisingSet = advertisingSet
+                        advStartInFlight = false
+                        _isActive.value = true
+                        val ecoSuffix = if (_lowPowerMode.value) " · Eco" else ""
+                        _phyMode.value = if (useCodedS8) BlePhyMode.CODED_S8_LR else BlePhyMode.LEGACY_1M
+                        _statusText.value = if (useCodedS8) "BLE Coded LR$ecoSuffix" else "BLE 1M Extended$ecoSuffix"
+                        return
+                    }
+                    activeAdvSetCallback = null
+                    activeAdvertisingSet = null
+                }
+                if (useCodedS8 && allow1MFallback) {
+                    startAdvertisingInternal(useCodedS8 = false, allow1MFallback = false, initialData = initialData)
+                } else {
+                    startLegacyAdvertising(initialData)
+                }
+            }
+
+            override fun onAdvertisingSetStopped(advertisingSet: AdvertisingSet?) {
+                synchronized(advLock) {
+                    if (activeAdvSetCallback === this) {
+                        activeAdvSetCallback = null
+                        activeAdvertisingSet = null
+                    }
+                }
+            }
+        }
+
+        val started = runCatching {
+            val phy = if (useCodedS8) BluetoothDevice.PHY_LE_CODED else BluetoothDevice.PHY_LE_1M
+            val advInterval = if (_lowPowerMode.value) {
+                AdvertisingSetParameters.INTERVAL_HIGH
+            } else {
+                AdvertisingSetParameters.INTERVAL_MEDIUM
+            }
+            val txPower = if (_lowPowerMode.value) {
+                AdvertisingSetParameters.TX_POWER_MEDIUM
+            } else {
+                AdvertisingSetParameters.TX_POWER_HIGH
             }
             val params = AdvertisingSetParameters.Builder()
                 .setLegacyMode(false)
@@ -363,44 +446,106 @@ class BleMeshTransceiver(
             val advData = if (initialData.isNotEmpty()) {
                 buildAdvertiseData(initialData.copyOf(initialData.size.coerceAtMost(MAX_EXT_CHUNK_BYTES)))
             } else {
-                AdvertiseData.Builder()
-                    .setIncludeDeviceName(false)
-                    .setIncludeTxPowerLevel(false)
-                    .addManufacturerData(MANUFACTURER_ID, byteArrayOf(FRAG_MAGIC, 0, 0, 0, 1))
-                    .build()
+                buildDefaultBeaconData()
             }
-            adv.startAdvertisingSet(params, advData, null, null, null, advertisingSetCallback)
+
+            synchronized(advLock) {
+                activeAdvSetCallback = callback
+                advStartInFlight = true
+            }
+            adv.startAdvertisingSet(params, advData, null, null, null, callback)
+            true
         }.onFailure { err ->
+            synchronized(advLock) {
+                if (activeAdvSetCallback === callback) activeAdvSetCallback = null
+            }
             Log.w(TAG, "startAdvertisingSet fallback: ${err.message}")
             ErrorLogStore.recordWarn(TAG, "BLE Extended adv fallback", err)
-            if (useCodedS8 && allowLegacyFallback) startAdvertisingInternal(false, true, initialData)
-            else startLegacyAdvertising(initialData)
+        }.getOrDefault(false)
+
+        if (!started) {
+            if (useCodedS8 && allow1MFallback) {
+                startAdvertisingInternal(useCodedS8 = false, allow1MFallback = false, initialData = initialData)
+            } else {
+                startLegacyAdvertising(initialData)
+            }
         }
     }
 
     @SuppressLint("MissingPermission")
     private fun startLegacyAdvertising(initialData: ByteArray = ByteArray(0)) {
-        val adv = advertiser ?: return
-        runCatching {
-            val advMode = when {
-                activeTxBoost -> AdvertiseSettings.ADVERTISE_MODE_LOW_LATENCY
-                _lowPowerMode.value -> AdvertiseSettings.ADVERTISE_MODE_LOW_POWER
-                else -> AdvertiseSettings.ADVERTISE_MODE_BALANCED
+        val adv = advertiser ?: run {
+            synchronized(advLock) { advStartInFlight = false }
+            return
+        }
+        val callback = object : AdvertiseCallback() {
+            override fun onStartSuccess(settingsInEffect: AdvertiseSettings?) {
+                synchronized(advLock) {
+                    if (activeLegacyCallback !== this) {
+                        runCatching { adv.stopAdvertising(this) }
+                        return
+                    }
+                    isLegacyAdvertising = true
+                    advStartInFlight = false
+                }
+                val ecoSuffix = if (_lowPowerMode.value) " · Eco" else ""
+                _isActive.value = true
+                _phyMode.value = BlePhyMode.LEGACY_1M
+                _statusText.value = "BLE 1M$ecoSuffix"
             }
-            val txPower = when {
-                activeTxBoost -> AdvertiseSettings.ADVERTISE_TX_POWER_HIGH
-                _lowPowerMode.value -> AdvertiseSettings.ADVERTISE_TX_POWER_MEDIUM
-                else -> AdvertiseSettings.ADVERTISE_TX_POWER_HIGH
+
+            override fun onStartFailure(errorCode: Int) {
+                synchronized(advLock) {
+                    if (activeLegacyCallback !== this) return
+                    activeLegacyCallback = null
+                    isLegacyAdvertising = false
+                    advStartInFlight = false
+                }
+                if (errorCode != ADVERTISE_FAILED_ALREADY_STARTED) {
+                    _statusText.value = "BLE ADV err $errorCode"
+                    ErrorLogStore.recordWarn(TAG, "Legacy BLE advertise failed: code=$errorCode")
+                }
+            }
+        }
+
+        runCatching {
+            synchronized(advLock) {
+                activeLegacyCallback?.let { old -> runCatching { adv.stopAdvertising(old) } }
+                activeLegacyCallback = callback
+                isLegacyAdvertising = false
+                advStartInFlight = true
+            }
+            val advMode = if (_lowPowerMode.value) {
+                AdvertiseSettings.ADVERTISE_MODE_LOW_POWER
+            } else {
+                AdvertiseSettings.ADVERTISE_MODE_BALANCED
+            }
+            val txPower = if (_lowPowerMode.value) {
+                AdvertiseSettings.ADVERTISE_TX_POWER_MEDIUM
+            } else {
+                AdvertiseSettings.ADVERTISE_TX_POWER_HIGH
             }
             val settings = AdvertiseSettings.Builder()
                 .setAdvertiseMode(advMode)
                 .setTxPowerLevel(txPower)
                 .setConnectable(false)
                 .build()
-            val payload = if (initialData.isNotEmpty()) initialData.copyOf(initialData.size.coerceAtMost(MAX_LEGACY_CHUNK_BYTES))
-            else byteArrayOf(FRAG_MAGIC, 0, 0, 0, 1)
-            val data = AdvertiseData.Builder().setIncludeDeviceName(false).addManufacturerData(MANUFACTURER_ID, payload).build()
-            adv.startAdvertising(settings, data, legacyAdvertiseCallback)
+            val payload = if (initialData.isNotEmpty()) {
+                initialData.copyOf(initialData.size.coerceAtMost(MAX_LEGACY_CHUNK_BYTES))
+            } else {
+                byteArrayOf(FRAG_MAGIC, 0, 0, 0, 1)
+            }
+            val data = AdvertiseData.Builder()
+                .setIncludeDeviceName(false)
+                .addManufacturerData(MANUFACTURER_ID, payload)
+                .build()
+            adv.startAdvertising(settings, data, callback)
+        }.onFailure { err ->
+            synchronized(advLock) {
+                if (activeLegacyCallback === callback) activeLegacyCallback = null
+                advStartInFlight = false
+            }
+            ErrorLogStore.recordWarn(TAG, "Legacy BLE start failed", err)
         }
     }
 
@@ -433,20 +578,6 @@ class BleMeshTransceiver(
         }
     }
 
-    private fun refreshActiveAdvertisingProfile(seedChunk: ByteArray = lastInitialPayload) {
-        if (!hasBlePermissions() || !_isActive.value) return
-        if (seedChunk.isNotEmpty()) lastInitialPayload = seedChunk
-        if (_extendedSupported.value) {
-            startAdvertisingInternal(
-                useCodedS8 = _codedSupported.value,
-                allowLegacyFallback = true,
-                initialData = lastInitialPayload
-            )
-        } else if (isLegacyAdvertising) {
-            updateLegacyAdvertisingData(lastInitialPayload)
-        }
-    }
-
     @SuppressLint("MissingPermission")
     fun setPowerSaveMode(lowPower: Boolean) {
         if (_lowPowerMode.value == lowPower) return
@@ -459,88 +590,56 @@ class BleMeshTransceiver(
             }
             startScanning()
         }
-        refreshActiveAdvertisingProfile()
-        val statusSuffix = if (lowPower) " · Eco" else ""
-        _statusText.value = when (_phyMode.value) {
-            BlePhyMode.CODED_S8_LR -> "BLE Coded LR$statusSuffix"
-            BlePhyMode.LEGACY_1M -> "BLE 1M$statusSuffix"
-            BlePhyMode.INACTIVE -> "BLE inactivo"
-        }
+        scheduleAdvertisingRestart(
+            useExtended = _extendedSupported.value,
+            useCodedS8 = _codedSupported.value,
+            initialData = lastInitialPayload
+        )
     }
 
     fun setNeighborCount(count: Int) {
         neighborCount = count.coerceAtLeast(0)
     }
 
+    @SuppressLint("MissingPermission")
     private fun startTxPump() {
         if (txPumpJob?.isActive == true) return
         txPumpJob = scope.launch(Dispatchers.Default) {
             for (chunk in txQueue) {
-                if (!hasBlePermissions() || !_isActive.value) continue
-                txBoostResetJob?.cancel()
-                val transitionedToBoost = if (!activeTxBoost) {
-                    activeTxBoost = true
-                    refreshActiveAdvertisingProfile(chunk)
-                    delay(40L)
-                    true
-                } else {
-                    false
-                }
-                val extSet = activeAdvertisingSet
+                if (!hasBlePermissions() || bluetoothAdapter?.isEnabled != true) continue
                 val lowPwr = _lowPowerMode.value
                 val densityExtraMs = when {
                     neighborCount >= 8 -> 120L
                     neighborCount >= 4 -> 60L
                     else -> 0L
                 }
+                val extSet = activeAdvertisingSet
                 if (extSet != null) {
-                    if (!transitionedToBoost) {
-                        runCatching { extSet.setAdvertisingData(buildAdvertiseData(chunk)) }
-                    }
+                    // Swap extended payload in-place without tearing down the AdvertisingSet
+                    runCatching { extSet.setAdvertisingData(buildAdvertiseData(chunk)) }
                     delay((if (lowPwr) EXT_PACING_LOW_POWER_MS else EXT_PACING_MS) + densityExtraMs)
                 } else if (isLegacyAdvertising) {
-                    if (!transitionedToBoost) {
-                        updateLegacyAdvertisingData(chunk)
-                    }
+                    updateLegacyAdvertisingDataSuspend(chunk)
                     delay((if (lowPwr) LEGACY_PACING_LOW_POWER_MS else LEGACY_PACING_MS) + densityExtraMs)
-                }
-                txBoostResetJob = scope.launch {
-                    delay(1_500L)
-                    if (activeTxBoost) {
-                        activeTxBoost = false
-                        refreshActiveAdvertisingProfile()
-                    }
                 }
             }
         }
     }
 
     @SuppressLint("MissingPermission")
-    private fun updateLegacyAdvertisingData(chunk: ByteArray) {
+    private suspend fun updateLegacyAdvertisingDataSuspend(chunk: ByteArray) {
         val adv = advertiser ?: return
-        runCatching {
-            adv.stopAdvertising(legacyAdvertiseCallback)
-            val advMode = when {
-                activeTxBoost -> AdvertiseSettings.ADVERTISE_MODE_LOW_LATENCY
-                _lowPowerMode.value -> AdvertiseSettings.ADVERTISE_MODE_LOW_POWER
-                else -> AdvertiseSettings.ADVERTISE_MODE_BALANCED
-            }
-            val txPower = when {
-                activeTxBoost -> AdvertiseSettings.ADVERTISE_TX_POWER_HIGH
-                _lowPowerMode.value -> AdvertiseSettings.ADVERTISE_TX_POWER_MEDIUM
-                else -> AdvertiseSettings.ADVERTISE_TX_POWER_HIGH
-            }
-            val settings = AdvertiseSettings.Builder()
-                .setAdvertiseMode(advMode)
-                .setTxPowerLevel(txPower)
-                .setConnectable(false)
-                .build()
-            val data = AdvertiseData.Builder()
-                .setIncludeDeviceName(false)
-                .addManufacturerData(MANUFACTURER_ID, chunk)
-                .build()
-            adv.startAdvertising(settings, data, legacyAdvertiseCallback)
+        val prev = synchronized(advLock) {
+            val p = activeLegacyCallback
+            activeLegacyCallback = null
+            isLegacyAdvertising = false
+            p
         }
+        if (prev != null) {
+            runCatching { adv.stopAdvertising(prev) }
+            delay(20L)
+        }
+        startLegacyAdvertising(chunk)
     }
 
     fun broadcastPacket(rawPacket: ByteArray) {
@@ -549,6 +648,14 @@ class BleMeshTransceiver(
         chunkAssembler.fragmentPacket(rawPacket, maxChunk).forEach { chunk ->
             txQueue.trySend(chunk)
         }
+    }
+
+    private fun buildDefaultBeaconData(): AdvertiseData {
+        return AdvertiseData.Builder()
+            .setIncludeDeviceName(false)
+            .setIncludeTxPowerLevel(false)
+            .addManufacturerData(MANUFACTURER_ID, byteArrayOf(FRAG_MAGIC, 0, 0, 0, 1))
+            .build()
     }
 
     private fun buildAdvertiseData(chunk: ByteArray): AdvertiseData {
@@ -569,22 +676,26 @@ class BleMeshTransceiver(
 
     @SuppressLint("MissingPermission")
     fun stop() {
-        txBoostResetJob?.cancel()
-        txBoostResetJob = null
-        activeTxBoost = false
+        restartAdvJob?.cancel()
+        restartAdvJob = null
         txPumpJob?.cancel()
         txPumpJob = null
         while (txQueue.tryReceive().isSuccess) { /* drain stale frames */ }
         chunkAssembler.clear()
-        runCatching {
-            if (hasBlePermissions()) {
-                activeAdvertisingSet?.let { advertiser?.stopAdvertisingSet(advertisingSetCallback) }
-                if (isLegacyAdvertising) advertiser?.stopAdvertising(legacyAdvertiseCallback)
+        if (hasBlePermissions()) {
+            stopCurrentAdvertisingLocked()
+            runCatching {
                 if (isScanning) scanner?.stopScan(scanCallback)
             }
+        } else {
+            synchronized(advLock) {
+                activeAdvSetCallback = null
+                activeAdvertisingSet = null
+                activeLegacyCallback = null
+                isLegacyAdvertising = false
+                advStartInFlight = false
+            }
         }
-        activeAdvertisingSet = null
-        isLegacyAdvertising = false
         isScanning = false
         if (receiverRegistered) {
             runCatching { context.unregisterReceiver(bluetoothStateReceiver) }

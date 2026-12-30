@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
@@ -25,6 +26,7 @@ import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -38,6 +40,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -51,12 +54,14 @@ import androidx.compose.ui.unit.sp
 import com.aethermesh.app.util.DeviceCapabilities
 import com.aethermesh.app.util.ErrorLogEntry
 import com.aethermesh.app.util.PowerAndRomHelper
+import com.aethermesh.app.util.PowerAndRomHelper.GitHubReleaseCheckResult
 import com.example.R
 import com.example.ui.theme.MeshAmber
 import com.example.ui.theme.MeshAmberContainer
 import com.example.ui.theme.MeshBorder
 import com.example.ui.theme.MeshCyan
 import com.example.ui.theme.MeshGreen
+import com.example.ui.theme.MeshGreenContainer
 import com.example.ui.theme.MeshRed
 import com.example.ui.theme.MeshSurface
 import com.example.ui.theme.MeshSurfaceHigh
@@ -64,6 +69,9 @@ import com.example.ui.theme.MeshTextMuted
 import com.example.ui.theme.MeshTextPrimary
 import com.example.ui.theme.MeshTextSecondary
 import com.example.ui.theme.MeshVoid
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 fun NetworkSectionHeader(title: String, modifier: Modifier = Modifier) {
@@ -315,6 +323,11 @@ fun ErrorLogCard(
                     )
                 }
             } else {
+                val recentLines = remember(entries) {
+                    entries.takeLast(6).asReversed().map { entry ->
+                        (entry.level == "CRASH" || entry.level == "ERROR") to entry.formattedLine()
+                    }
+                }
                 Surface(
                     color = MeshSurface,
                     shape = RoundedCornerShape(10.dp),
@@ -322,11 +335,11 @@ fun ErrorLogCard(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        entries.takeLast(6).asReversed().forEach { entry ->
+                        recentLines.forEach { (isCritical, line) ->
                             Text(
-                                text = entry.formattedLine(),
+                                text = line,
                                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                                color = if (entry.level == "CRASH" || entry.level == "ERROR") MeshRed else MeshAmber
+                                color = if (isCritical) MeshRed else MeshAmber
                             )
                         }
                     }
@@ -374,12 +387,22 @@ fun UpdatesAndSupportCard(
     onShowMessage: (String) -> Unit
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val defaultUpdates = stringResource(R.string.default_updates_url)
     val defaultKofi = stringResource(R.string.default_kofi_url)
     var updatesUrl by remember { mutableStateOf(PowerAndRomHelper.getUpdatesUrl(context, defaultUpdates)) }
     var kofiUrl by remember { mutableStateOf(PowerAndRomHelper.getKofiUrl(context, defaultKofi)) }
     var editingTarget by remember { mutableStateOf<LinkEditorTarget?>(null) }
+    var isCheckingUpdates by remember { mutableStateOf(false) }
+    var updateStatusText by remember { mutableStateOf<String?>(null) }
+    var updateStatusIsPositive by remember { mutableStateOf(false) }
+    var availableRelease by remember { mutableStateOf<GitHubReleaseCheckResult.UpdateAvailable?>(null) }
+
     val browserErrorMsg = stringResource(R.string.link_open_error)
+    val checkingMsg = stringResource(R.string.updates_checking)
+    val upToDateTemplate = stringResource(R.string.updates_up_to_date, "%s")
+    val noReleasesMsg = stringResource(R.string.updates_no_releases)
+    val offlineMsg = stringResource(R.string.updates_offline_hint)
 
     Surface(
         color = MeshSurfaceHigh,
@@ -420,6 +443,15 @@ fun UpdatesAndSupportCard(
                 color = MeshTextSecondary
             )
 
+            if (updatesUrl.isNotEmpty()) {
+                Text(
+                    text = updatesUrl.removePrefix("https://"),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MeshTextMuted,
+                    maxLines = 1
+                )
+            }
+
             // Check for updates (GitHub Releases)
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -427,13 +459,47 @@ fun UpdatesAndSupportCard(
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 OutlinedButton(
+                    enabled = !isCheckingUpdates,
                     onClick = {
-                        if (updatesUrl.isNotEmpty()) {
+                        if (updatesUrl.isEmpty()) {
+                            editingTarget = LinkEditorTarget.UPDATES
+                            return@OutlinedButton
+                        }
+                        if (PowerAndRomHelper.githubLatestReleaseApiUrl(updatesUrl) == null) {
                             if (!PowerAndRomHelper.openExternalHttpsUrl(context, updatesUrl)) {
                                 onShowMessage(browserErrorMsg)
                             }
-                        } else {
-                            editingTarget = LinkEditorTarget.UPDATES
+                            return@OutlinedButton
+                        }
+                        isCheckingUpdates = true
+                        updateStatusText = checkingMsg
+                        updateStatusIsPositive = false
+                        scope.launch {
+                            val result = withContext(Dispatchers.IO) {
+                                PowerAndRomHelper.checkLatestGitHubRelease(updatesUrl, appVersionLabel)
+                            }
+                            isCheckingUpdates = false
+                            when (result) {
+                                is GitHubReleaseCheckResult.UpdateAvailable -> {
+                                    updateStatusText = null
+                                    availableRelease = result
+                                }
+                                is GitHubReleaseCheckResult.UpToDate -> {
+                                    updateStatusIsPositive = true
+                                    updateStatusText = String.format(upToDateTemplate, result.latestTag)
+                                }
+                                is GitHubReleaseCheckResult.NoReleasesYet -> {
+                                    updateStatusIsPositive = false
+                                    updateStatusText = noReleasesMsg
+                                    onShowMessage(noReleasesMsg)
+                                    PowerAndRomHelper.openExternalHttpsUrl(context, result.releasesUrl)
+                                }
+                                is GitHubReleaseCheckResult.NetworkUnavailable -> {
+                                    updateStatusIsPositive = false
+                                    updateStatusText = offlineMsg
+                                    onShowMessage(offlineMsg)
+                                }
+                            }
                         }
                     },
                     border = BorderStroke(1.dp, MeshCyan.copy(alpha = 0.65f)),
@@ -442,9 +508,21 @@ fun UpdatesAndSupportCard(
                         .heightIn(min = 48.dp)
                         .testTag("update_check_button")
                 ) {
-                    Icon(Icons.Rounded.SystemUpdate, null, tint = MeshCyan, modifier = Modifier.size(18.dp))
+                    if (isCheckingUpdates) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp,
+                            color = MeshCyan
+                        )
+                    } else {
+                        Icon(Icons.Rounded.SystemUpdate, null, tint = MeshCyan, modifier = Modifier.size(18.dp))
+                    }
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text(stringResource(R.string.updates_check_button), color = MeshCyan, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        text = if (isCheckingUpdates) checkingMsg else stringResource(R.string.updates_check_button),
+                        color = MeshCyan,
+                        fontWeight = FontWeight.SemiBold
+                    )
                 }
                 if (updatesUrl.isNotEmpty()) {
                     IconButton(
@@ -457,6 +535,49 @@ fun UpdatesAndSupportCard(
                             tint = MeshTextSecondary,
                             modifier = Modifier.size(18.dp)
                         )
+                    }
+                }
+            }
+
+            updateStatusText?.let { status ->
+                Surface(
+                    color = if (updateStatusIsPositive) MeshGreenContainer else MeshSurface,
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, if (updateStatusIsPositive) MeshGreen.copy(alpha = 0.5f) else MeshBorder),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = status,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (updateStatusIsPositive) MeshGreen else MeshTextSecondary,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (updatesUrl.isNotEmpty() && !isCheckingUpdates) {
+                            TextButton(
+                                onClick = {
+                                    if (!PowerAndRomHelper.openExternalHttpsUrl(context, updatesUrl)) {
+                                        onShowMessage(browserErrorMsg)
+                                    }
+                                },
+                                modifier = Modifier.heightIn(min = 48.dp)
+                            ) {
+                                Text(stringResource(R.string.updates_open_repo), color = MeshCyan)
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                                    contentDescription = null,
+                                    tint = MeshCyan,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -508,6 +629,58 @@ fun UpdatesAndSupportCard(
         }
     }
 
+    availableRelease?.let { release ->
+        AlertDialog(
+            onDismissRequest = { availableRelease = null },
+            containerColor = MeshSurface,
+            title = {
+                Text(
+                    text = stringResource(R.string.updates_available_title, release.tagName),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MeshGreen
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = stringResource(R.string.updates_version_label, appVersionLabel),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MeshCyan
+                    )
+                    if (release.notes.isNotEmpty()) {
+                        Text(
+                            text = release.notes,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MeshTextSecondary
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        availableRelease = null
+                        if (!PowerAndRomHelper.openExternalHttpsUrl(context, release.releaseUrl)) {
+                            onShowMessage(browserErrorMsg)
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MeshCyan, contentColor = MeshVoid),
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) {
+                    Text(stringResource(R.string.updates_download_action), fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { availableRelease = null },
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) {
+                    Text(stringResource(R.string.cancel), color = MeshTextSecondary)
+                }
+            }
+        )
+    }
+
     editingTarget?.let { target ->
         val isUpdates = target == LinkEditorTarget.UPDATES
         var draft by remember(target) {
@@ -538,7 +711,7 @@ fun UpdatesAndSupportCard(
                         singleLine = true,
                         placeholder = {
                             Text(
-                                text = if (isUpdates) "https://github.com/usuario/AetherMesh/releases" else "https://ko-fi.com/usuario",
+                                text = if (isUpdates) "https://github.com/guillemetall/Aethermesh-/releases" else "https://ko-fi.com/usuario",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MeshTextMuted
                             )
@@ -565,6 +738,7 @@ fun UpdatesAndSupportCard(
                             if (isUpdates) {
                                 PowerAndRomHelper.saveUpdatesUrl(context, clean)
                                 updatesUrl = clean
+                                updateStatusText = null
                             } else {
                                 PowerAndRomHelper.saveKofiUrl(context, clean)
                                 kofiUrl = clean
@@ -640,41 +814,39 @@ fun GuideEntryCard(
                 style = MaterialTheme.typography.bodySmall,
                 color = MeshTextSecondary
             )
-            Row(
+            Column(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Button(
                     onClick = onOpenTechnicalGuide,
                     colors = ButtonDefaults.buttonColors(containerColor = MeshCyan, contentColor = MeshVoid),
                     modifier = Modifier
-                        .weight(1.3f)
+                        .fillMaxWidth()
                         .heightIn(min = 48.dp)
                         .testTag("open_technical_guide_button")
                 ) {
                     Icon(Icons.AutoMirrored.Rounded.MenuBook, null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         text = stringResource(R.string.guide_open_btn),
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1
+                        fontWeight = FontWeight.Bold
                     )
                 }
                 OutlinedButton(
                     onClick = onOpenMiniGuide,
                     border = BorderStroke(1.dp, MeshCyan.copy(alpha = 0.6f)),
                     modifier = Modifier
-                        .weight(1f)
+                        .fillMaxWidth()
                         .heightIn(min = 48.dp)
                         .testTag("open_miniguide_button")
                 ) {
                     Icon(Icons.Rounded.PlayCircleOutline, null, tint = MeshCyan, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         text = stringResource(R.string.guide_miniguide_btn),
                         color = MeshCyan,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1
+                        fontWeight = FontWeight.SemiBold
                     )
                 }
             }

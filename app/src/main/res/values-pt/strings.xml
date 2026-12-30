@@ -214,10 +214,17 @@
 
     <string name="updates_section_title">Atualizações e apoio</string>
     <string name="updates_version_label">Versão instalada: %1$s</string>
-    <string name="updates_section_desc">Verifique manualmente novas versões quando estiver conectado ou apoie o projeto.</string>
+    <string name="updates_section_desc">Verifique manualmente novas versões no GitHub quando estiver conectado ou apoie o projeto.</string>
     <string name="updates_check_button">Buscar atualização</string>
+    <string name="updates_checking">Consultando GitHub Releases…</string>
+    <string name="updates_up_to_date">Você já está na versão mais recente (%1$s)</string>
+    <string name="updates_available_title">Nova versão disponível: %1$s</string>
+    <string name="updates_download_action">Baixar no GitHub</string>
+    <string name="updates_no_releases">Nenhum lançamento publicado ainda; abrindo repositório no GitHub</string>
+    <string name="updates_offline_hint">Sem conexão para consultar o GitHub; conecte-se à internet.</string>
+    <string name="updates_open_repo">Ver no GitHub</string>
     <string name="kofi_button_label">Pague um Ko-fi</string>
-    <string name="default_updates_url"></string>
+    <string name="default_updates_url">https://github.com/guillemetall/Aethermesh-/releases</string>
     <string name="default_kofi_url"></string>
     <string name="link_edit_cd">Editar link</string>
     <string name="link_dialog_updates_title">Link de atualizações</string>

@@ -2,6 +2,7 @@ package com.aethermesh.app.ui.components
 
 import android.content.Intent
 import android.net.Uri
+import android.util.LruCache
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -46,6 +47,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -54,6 +56,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
@@ -86,12 +89,20 @@ import com.example.ui.theme.MeshTextMuted
 import com.example.ui.theme.MeshTextPrimary
 import com.example.ui.theme.MeshTextSecondary
 import com.example.ui.theme.MeshVoid
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
-import java.text.SimpleDateFormat
-import java.util.Date
+import kotlinx.coroutines.withContext
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.Locale
+
+private val MSG_TIME_FORMATTER: DateTimeFormatter =
+    DateTimeFormatter.ofPattern("HH:mm", Locale.getDefault())
+
+private val microImageCache = LruCache<String, ImageBitmap>(24)
 
 @Composable
 fun MessageItem(
@@ -101,8 +112,9 @@ fun MessageItem(
     onPreviewImage: (ByteArray) -> Unit,
     onOpenCompass: (label: String, lat: Double, lon: Double, isSos: Boolean) -> Unit = { _, _, _, _ -> }
 ) {
-    val timeFormat = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
-    val timeStr = remember(message.timestampMs) { timeFormat.format(Date(message.timestampMs)) }
+    val timeStr = remember(message.timestampMs) {
+        MSG_TIME_FORMATTER.format(Instant.ofEpochMilli(message.timestampMs).atZone(ZoneId.systemDefault()))
+    }
 
     if (message.type == MeshMessageType.SYSTEM) {
         SystemChip(text = message.text)
@@ -521,8 +533,27 @@ private fun MicroImageContent(
     onPreview: (ByteArray) -> Unit
 ) {
     val bytes = message.imageBytes
-    val bitmap = remember(bytes) {
-        bytes?.let { MediaCompressor.decodeCompressedImage(it) }
+    val bitmap by produceState<ImageBitmap?>(
+        initialValue = microImageCache.get(message.id),
+        key1 = message.id,
+        key2 = bytes
+    ) {
+        val cached = microImageCache.get(message.id)
+        if (cached != null) {
+            value = cached
+            return@produceState
+        }
+        if (bytes == null || bytes.isEmpty()) {
+            value = null
+            return@produceState
+        }
+        val decoded = withContext(Dispatchers.Default) {
+            MediaCompressor.decodeCompressedImage(bytes)?.asImageBitmap()
+        }
+        if (decoded != null) {
+            microImageCache.put(message.id, decoded)
+        }
+        value = decoded
     }
 
     Column {
@@ -541,9 +572,10 @@ private fun MicroImageContent(
             )
         }
         Spacer(modifier = Modifier.height(6.dp))
-        if (bitmap != null && bytes != null) {
+        val resolvedBitmap = bitmap
+        if (resolvedBitmap != null && bytes != null) {
             Image(
-                bitmap = bitmap.asImageBitmap(),
+                bitmap = resolvedBitmap,
                 contentDescription = stringResource(R.string.micro_image_title),
                 contentScale = ContentScale.Crop,
                 modifier = Modifier

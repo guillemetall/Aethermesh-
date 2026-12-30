@@ -115,9 +115,7 @@ fun NetworkTabView(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    val telemetry by telemetryState.collectAsStateWithLifecycle()
     val errorLogs by errorLogsState.collectAsStateWithLifecycle()
-    var aliasDraft by remember(telemetry.alias) { mutableStateOf(telemetry.alias) }
     var passDraft by remember(activeChannel.channelHash) { mutableStateOf("") }
 
     LazyColumn(
@@ -132,108 +130,10 @@ fun NetworkTabView(
 
         // 3-Mode Intelligent Repeater (Angel Protocol)
         item(key = "relay_mode_card") {
-            Surface(
-                color = MeshSurfaceHigh,
-                shape = RoundedCornerShape(18.dp),
-                border = BorderStroke(
-                    1.dp,
-                    if (telemetry.isBridgePausedLowBattery) MeshAmber.copy(alpha = 0.7f)
-                    else if (telemetry.isBridgeRelayEnabled) MeshGreen.copy(alpha = 0.55f)
-                    else MeshBorder
-                ),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Rounded.Hub,
-                            contentDescription = null,
-                            tint = if (telemetry.isBridgeRelayEnabled) MeshGreen else MeshTextSecondary,
-                            modifier = Modifier.size(22.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = stringResource(R.string.relay_section_title),
-                                style = MaterialTheme.typography.titleSmall,
-                                color = MeshTextPrimary,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                text = stringResource(R.string.relay_section_desc),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MeshTextSecondary
-                            )
-                        }
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        RelayMode.entries.forEach { mode ->
-                            val selected = telemetry.relayMode == mode
-                            val modeLabel = when (mode) {
-                                RelayMode.AUTO -> stringResource(R.string.relay_mode_auto)
-                                RelayMode.ALWAYS_ON -> stringResource(R.string.relay_mode_always)
-                                RelayMode.SOS_ONLY -> stringResource(R.string.relay_mode_sos)
-                            }
-                            Surface(
-                                onClick = { onSelectRelayMode(mode) },
-                                color = if (selected) MeshGreenContainer else MeshSurface,
-                                shape = RoundedCornerShape(12.dp),
-                                border = BorderStroke(1.dp, if (selected) MeshGreen else MeshBorder),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .heightIn(min = 48.dp)
-                                    .testTag("relay_mode_${mode.name.lowercase()}")
-                            ) {
-                                Text(
-                                    text = modeLabel,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = if (selected) MeshGreen else MeshTextSecondary,
-                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                    textAlign = TextAlign.Center,
-                                    maxLines = 1,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 6.dp, vertical = 14.dp)
-                                )
-                            }
-                        }
-                    }
-
-                    if (telemetry.isBridgePausedLowBattery) {
-                        Surface(
-                            color = MeshAmberContainer,
-                            shape = RoundedCornerShape(10.dp),
-                            border = BorderStroke(1.dp, MeshAmber.copy(alpha = 0.6f))
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(10.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(Icons.Rounded.BatteryAlert, null, tint = MeshAmber, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = stringResource(R.string.relay_low_battery_notice),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MeshAmber
-                                )
-                            }
-                        }
-                    } else {
-                        Text(
-                            text = stringResource(R.string.bridge_relayed_label, telemetry.bridgeRelayedCount),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = if (telemetry.isBridgeRelayEnabled) MeshGreen else MeshTextMuted,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-                }
-            }
+            RelayModeCard(
+                telemetryState = telemetryState,
+                onSelectRelayMode = onSelectRelayMode
+            )
         }
 
         // Hotspot Local Web Portal Card
@@ -318,86 +218,13 @@ fun NetworkTabView(
             }
         }
 
-        // Angel Protocol Live Telemetry (unique routing & radio traffic metrics only)
+        // Angel Protocol Live Telemetry (isolated recomposition scope)
         item(key = "telemetry_card") {
-            Surface(
-                color = MeshSurfaceHigh,
-                shape = RoundedCornerShape(18.dp),
-                border = BorderStroke(1.dp, MeshBorder),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        text = stringResource(R.string.telemetry_section_title),
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MeshTextPrimary,
-                        fontWeight = FontWeight.Bold
-                    )
-
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                        NetTelemetryTile(stringResource(R.string.telemetry_dedup), telemetry.deduplicatedPackets.toString(), MeshCyan, Modifier.weight(1f))
-                        NetTelemetryTile(stringResource(R.string.telemetry_suppressed), telemetry.suppressedRelays.toString(), MeshGreen, Modifier.weight(1f))
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                        NetTelemetryTile(stringResource(R.string.telemetry_forwarded), telemetry.forwardedPackets.toString(), MeshCyan, Modifier.weight(1f))
-                        NetTelemetryTile(stringResource(R.string.telemetry_routes), telemetry.cachedRoutesCount.toString(), MeshAmber, Modifier.weight(1f))
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                        NetTelemetryTile(stringResource(R.string.telemetry_nacks), telemetry.selectiveAcksSent.toString(), MeshGreen, Modifier.weight(1f))
-                        NetTelemetryTile(stringResource(R.string.telemetry_retx), telemetry.retransmittedFragments.toString(), MeshAmber, Modifier.weight(1f))
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                        NetTelemetryTile(stringResource(R.string.telemetry_queues), "P1:${telemetry.priority1QueueSize} / P2:${telemetry.priority2QueueSize}", MeshCyan, Modifier.weight(1f))
-                        NetTelemetryTile(
-                            stringResource(R.string.telemetry_ble_power),
-                            if (radioState.bleLowPowerActive) stringResource(R.string.pro_ble_eco) else stringResource(R.string.pro_ble_perf),
-                            if (radioState.bleLowPowerActive) MeshAmber else MeshCyan,
-                            Modifier.weight(1f)
-                        )
-                    }
-
-                    Column {
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text(stringResource(R.string.telemetry_tokens), style = MaterialTheme.typography.labelSmall, color = MeshTextSecondary)
-                            Text(String.format("%.1f / %.0f", telemetry.tokensAvailable, telemetry.maxTokens), style = MaterialTheme.typography.labelSmall, color = MeshCyan, fontWeight = FontWeight.Bold)
-                        }
-                        Spacer(modifier = Modifier.height(4.dp))
-                        LinearProgressIndicator(
-                            progress = { (telemetry.tokensAvailable / telemetry.maxTokens.coerceAtLeast(1f)).coerceIn(0f, 1f) },
-                            color = MeshCyan,
-                            trackColor = MeshBorder,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(6.dp)
-                                .clip(RoundedCornerShape(3.dp))
-                        )
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        val mins = telemetry.nextRotationSeconds / 60L
-                        val secs = telemetry.nextRotationSeconds % 60L
-                        Column {
-                            Text(stringResource(R.string.telemetry_rotation), style = MaterialTheme.typography.labelSmall, color = MeshTextMuted)
-                            Text(String.format("%02d:%02d · Bat %d%%", mins, secs, telemetry.batteryPercent), style = MaterialTheme.typography.bodyMedium, color = MeshTextPrimary)
-                        }
-                        OutlinedButton(
-                            onClick = onRotateIdentity,
-                            border = BorderStroke(1.dp, MeshCyan.copy(alpha = 0.6f)),
-                            modifier = Modifier
-                                .heightIn(min = 48.dp)
-                                .testTag("rotate_id_button")
-                        ) {
-                            Icon(Icons.Rounded.Refresh, null, tint = MeshCyan, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(stringResource(R.string.telemetry_rotate_now), color = MeshCyan)
-                        }
-                    }
-                }
-            }
+            LiveTelemetryCard(
+                telemetryState = telemetryState,
+                bleLowPowerActive = radioState.bleLowPowerActive,
+                onRotateIdentity = onRotateIdentity
+            )
         }
 
         // 2. IDENTITY & SECURITY
@@ -406,83 +233,16 @@ fun NetworkTabView(
         }
 
         item(key = "security_card") {
-            Surface(
-                color = MeshSurfaceHigh,
-                shape = RoundedCornerShape(18.dp),
-                border = BorderStroke(1.dp, MeshBorder),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Rounded.Security, null, tint = MeshCyan, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(stringResource(R.string.security_section_title), style = MaterialTheme.typography.titleSmall, color = MeshTextPrimary, fontWeight = FontWeight.Bold)
-                    }
-
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        OutlinedTextField(
-                            value = aliasDraft,
-                            onValueChange = { aliasDraft = it },
-                            label = { Text(stringResource(R.string.security_alias_label)) },
-                            singleLine = true,
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = MeshCyan,
-                                unfocusedBorderColor = MeshBorder,
-                                focusedTextColor = MeshTextPrimary,
-                                unfocusedTextColor = MeshTextPrimary
-                            ),
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("alias_input")
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Button(
-                            onClick = { onUpdateAlias(aliasDraft) },
-                            colors = ButtonDefaults.buttonColors(containerColor = MeshCyan, contentColor = MeshVoid),
-                            modifier = Modifier
-                                .heightIn(min = 48.dp)
-                                .testTag("save_alias_button")
-                        ) {
-                            Text(stringResource(R.string.apply))
-                        }
-                    }
-
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        OutlinedTextField(
-                            value = passDraft,
-                            onValueChange = { passDraft = it },
-                            label = { Text(stringResource(R.string.security_aes_label)) },
-                            visualTransformation = PasswordVisualTransformation(),
-                            leadingIcon = { Icon(Icons.Rounded.Key, null, tint = MeshCyan, modifier = Modifier.size(18.dp)) },
-                            supportingText = { Text(stringResource(R.string.security_aes_helper), style = MaterialTheme.typography.labelSmall, color = MeshTextMuted) },
-                            singleLine = true,
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = MeshCyan,
-                                unfocusedBorderColor = MeshBorder,
-                                focusedTextColor = MeshTextPrimary,
-                                unfocusedTextColor = MeshTextPrimary
-                            ),
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("aes_passphrase_input")
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Button(
-                            onClick = {
-                                onUpdateActiveKey(passDraft)
-                                passDraft = ""
-                            },
-                            enabled = passDraft.trim().length >= 6,
-                            colors = ButtonDefaults.buttonColors(containerColor = MeshCyan, contentColor = MeshVoid),
-                            modifier = Modifier
-                                .heightIn(min = 48.dp)
-                                .testTag("save_aes_button")
-                        ) {
-                            Text(stringResource(R.string.apply))
-                        }
-                    }
+            SecurityIdentityCard(
+                telemetryState = telemetryState,
+                passDraft = passDraft,
+                onPassDraftChange = { passDraft = it },
+                onUpdateAlias = onUpdateAlias,
+                onUpdateActiveKey = {
+                    onUpdateActiveKey(passDraft)
+                    passDraft = ""
                 }
-            }
+            )
         }
 
         // 3. DEVICE, POWER & HARDWARE
@@ -804,6 +564,289 @@ fun NetworkTabView(
                             fontWeight = FontWeight.SemiBold
                         )
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RelayModeCard(
+    telemetryState: StateFlow<MeshTelemetry>,
+    onSelectRelayMode: (RelayMode) -> Unit
+) {
+    val telemetry by telemetryState.collectAsStateWithLifecycle()
+    Surface(
+        color = MeshSurfaceHigh,
+        shape = RoundedCornerShape(18.dp),
+        border = BorderStroke(
+            1.dp,
+            if (telemetry.isBridgePausedLowBattery) MeshAmber.copy(alpha = 0.7f)
+            else if (telemetry.isBridgeRelayEnabled) MeshGreen.copy(alpha = 0.55f)
+            else MeshBorder
+        ),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = Icons.Rounded.Hub,
+                    contentDescription = null,
+                    tint = if (telemetry.isBridgeRelayEnabled) MeshGreen else MeshTextSecondary,
+                    modifier = Modifier.size(22.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.relay_section_title),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MeshTextPrimary,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = stringResource(R.string.relay_section_desc),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MeshTextSecondary
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                RelayMode.entries.forEach { mode ->
+                    val selected = telemetry.relayMode == mode
+                    val modeLabel = when (mode) {
+                        RelayMode.AUTO -> stringResource(R.string.relay_mode_auto)
+                        RelayMode.ALWAYS_ON -> stringResource(R.string.relay_mode_always)
+                        RelayMode.SOS_ONLY -> stringResource(R.string.relay_mode_sos)
+                    }
+                    Surface(
+                        onClick = { onSelectRelayMode(mode) },
+                        color = if (selected) MeshGreenContainer else MeshSurface,
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, if (selected) MeshGreen else MeshBorder),
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .testTag("relay_mode_${mode.name.lowercase()}")
+                    ) {
+                        Text(
+                            text = modeLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (selected) MeshGreen else MeshTextSecondary,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 6.dp, vertical = 14.dp)
+                        )
+                    }
+                }
+            }
+
+            if (telemetry.isBridgePausedLowBattery) {
+                Surface(
+                    color = MeshAmberContainer,
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, MeshAmber.copy(alpha = 0.6f))
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Rounded.BatteryAlert, null, tint = MeshAmber, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = stringResource(R.string.relay_low_battery_notice),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MeshAmber
+                        )
+                    }
+                }
+            } else {
+                Text(
+                    text = stringResource(R.string.bridge_relayed_label, telemetry.bridgeRelayedCount),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (telemetry.isBridgeRelayEnabled) MeshGreen else MeshTextMuted,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun LiveTelemetryCard(
+    telemetryState: StateFlow<MeshTelemetry>,
+    bleLowPowerActive: Boolean,
+    onRotateIdentity: () -> Unit
+) {
+    val telemetry by telemetryState.collectAsStateWithLifecycle()
+    Surface(
+        color = MeshSurfaceHigh,
+        shape = RoundedCornerShape(18.dp),
+        border = BorderStroke(1.dp, MeshBorder),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(
+                text = stringResource(R.string.telemetry_section_title),
+                style = MaterialTheme.typography.titleSmall,
+                color = MeshTextPrimary,
+                fontWeight = FontWeight.Bold
+            )
+
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                NetTelemetryTile(stringResource(R.string.telemetry_dedup), telemetry.deduplicatedPackets.toString(), MeshCyan, Modifier.weight(1f))
+                NetTelemetryTile(stringResource(R.string.telemetry_suppressed), telemetry.suppressedRelays.toString(), MeshGreen, Modifier.weight(1f))
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                NetTelemetryTile(stringResource(R.string.telemetry_forwarded), telemetry.forwardedPackets.toString(), MeshCyan, Modifier.weight(1f))
+                NetTelemetryTile(stringResource(R.string.telemetry_routes), telemetry.cachedRoutesCount.toString(), MeshAmber, Modifier.weight(1f))
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                NetTelemetryTile(stringResource(R.string.telemetry_nacks), telemetry.selectiveAcksSent.toString(), MeshGreen, Modifier.weight(1f))
+                NetTelemetryTile(stringResource(R.string.telemetry_retx), telemetry.retransmittedFragments.toString(), MeshAmber, Modifier.weight(1f))
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                NetTelemetryTile(stringResource(R.string.telemetry_queues), "P1:${telemetry.priority1QueueSize} / P2:${telemetry.priority2QueueSize}", MeshCyan, Modifier.weight(1f))
+                NetTelemetryTile(
+                    stringResource(R.string.telemetry_ble_power),
+                    if (bleLowPowerActive) stringResource(R.string.pro_ble_eco) else stringResource(R.string.pro_ble_perf),
+                    if (bleLowPowerActive) MeshAmber else MeshCyan,
+                    Modifier.weight(1f)
+                )
+            }
+
+            Column {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(stringResource(R.string.telemetry_tokens), style = MaterialTheme.typography.labelSmall, color = MeshTextSecondary)
+                    Text(String.format("%.1f / %.0f", telemetry.tokensAvailable, telemetry.maxTokens), style = MaterialTheme.typography.labelSmall, color = MeshCyan, fontWeight = FontWeight.Bold)
+                }
+                Spacer(modifier = Modifier.height(4.dp))
+                LinearProgressIndicator(
+                    progress = { (telemetry.tokensAvailable / telemetry.maxTokens.coerceAtLeast(1f)).coerceIn(0f, 1f) },
+                    color = MeshCyan,
+                    trackColor = MeshBorder,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(6.dp)
+                        .clip(RoundedCornerShape(3.dp))
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                val mins = telemetry.nextRotationSeconds / 60L
+                val secs = telemetry.nextRotationSeconds % 60L
+                Column {
+                    Text(stringResource(R.string.telemetry_rotation), style = MaterialTheme.typography.labelSmall, color = MeshTextMuted)
+                    Text(String.format("%02d:%02d · Bat %d%%", mins, secs, telemetry.batteryPercent), style = MaterialTheme.typography.bodyMedium, color = MeshTextPrimary)
+                }
+                OutlinedButton(
+                    onClick = onRotateIdentity,
+                    border = BorderStroke(1.dp, MeshCyan.copy(alpha = 0.6f)),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("rotate_id_button")
+                ) {
+                    Icon(Icons.Rounded.Refresh, null, tint = MeshCyan, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(stringResource(R.string.telemetry_rotate_now), color = MeshCyan)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SecurityIdentityCard(
+    telemetryState: StateFlow<MeshTelemetry>,
+    passDraft: String,
+    onPassDraftChange: (String) -> Unit,
+    onUpdateAlias: (String) -> Unit,
+    onUpdateActiveKey: () -> Unit
+) {
+    val telemetry by telemetryState.collectAsStateWithLifecycle()
+    var aliasDraft by remember(telemetry.alias) { mutableStateOf(telemetry.alias) }
+    Surface(
+        color = MeshSurfaceHigh,
+        shape = RoundedCornerShape(18.dp),
+        border = BorderStroke(1.dp, MeshBorder),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Rounded.Security, null, tint = MeshCyan, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(stringResource(R.string.security_section_title), style = MaterialTheme.typography.titleSmall, color = MeshTextPrimary, fontWeight = FontWeight.Bold)
+            }
+
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(
+                    value = aliasDraft,
+                    onValueChange = { aliasDraft = it },
+                    label = { Text(stringResource(R.string.security_alias_label)) },
+                    singleLine = true,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = MeshCyan,
+                        unfocusedBorderColor = MeshBorder,
+                        focusedTextColor = MeshTextPrimary,
+                        unfocusedTextColor = MeshTextPrimary
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("alias_input")
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Button(
+                    onClick = { onUpdateAlias(aliasDraft) },
+                    colors = ButtonDefaults.buttonColors(containerColor = MeshCyan, contentColor = MeshVoid),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("save_alias_button")
+                ) {
+                    Text(stringResource(R.string.apply))
+                }
+            }
+
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(
+                    value = passDraft,
+                    onValueChange = onPassDraftChange,
+                    label = { Text(stringResource(R.string.security_aes_label)) },
+                    visualTransformation = PasswordVisualTransformation(),
+                    leadingIcon = { Icon(Icons.Rounded.Key, null, tint = MeshCyan, modifier = Modifier.size(18.dp)) },
+                    supportingText = { Text(stringResource(R.string.security_aes_helper), style = MaterialTheme.typography.labelSmall, color = MeshTextMuted) },
+                    singleLine = true,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = MeshCyan,
+                        unfocusedBorderColor = MeshBorder,
+                        focusedTextColor = MeshTextPrimary,
+                        unfocusedTextColor = MeshTextPrimary
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("aes_passphrase_input")
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Button(
+                    onClick = onUpdateActiveKey,
+                    enabled = passDraft.trim().length >= 6,
+                    colors = ButtonDefaults.buttonColors(containerColor = MeshCyan, contentColor = MeshVoid),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("save_aes_button")
+                ) {
+                    Text(stringResource(R.string.apply))
                 }
             }
         }
