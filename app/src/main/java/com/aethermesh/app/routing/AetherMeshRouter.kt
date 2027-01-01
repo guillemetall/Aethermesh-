@@ -4,6 +4,7 @@ import com.aethermesh.app.crypto.AetherCrypto
 import com.aethermesh.app.model.AetherPacket
 import com.aethermesh.app.model.BlePhyMode
 import com.aethermesh.app.model.DeliveryStatus
+import com.aethermesh.app.model.IdentityTrustStatus
 import com.aethermesh.app.model.MeshChannel
 import com.aethermesh.app.model.MeshMessage
 import com.aethermesh.app.model.MeshMessageType
@@ -12,6 +13,7 @@ import com.aethermesh.app.model.NeighborNode
 import com.aethermesh.app.model.PacketType
 import com.aethermesh.app.model.RelayMode
 import com.aethermesh.app.model.TransportType
+import com.aethermesh.app.model.TrustedContact
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -25,11 +27,14 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import org.json.JSONArray
 import org.json.JSONObject
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.Base64
+import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
@@ -140,6 +145,9 @@ class AetherMeshRouter(
     private val routeTable = ConcurrentHashMap<Int, CachedRoute>()
     private val lastRreqSentMs = ConcurrentHashMap<Int, Long>()
     private val channelsMap = ConcurrentHashMap<Short, MeshChannel>()
+    private val trustedContactsMap = ConcurrentHashMap<String, TrustedContact>()
+    private val pairwiseBeaconKeys = ConcurrentHashMap<String, ByteArray>()
+    private val tofuKeysByAlias = ConcurrentHashMap<String, String>()
 
     private val deduplicatedCount = AtomicInteger(0)
     private val suppressedRelaysCount = AtomicInteger(0)
@@ -150,6 +158,9 @@ class AetherMeshRouter(
 
     private val _channels = MutableStateFlow(initialChannels)
     val channels: StateFlow<List<MeshChannel>> = _channels.asStateFlow()
+
+    private val _trustedContacts = MutableStateFlow<List<TrustedContact>>(emptyList())
+    val trustedContacts: StateFlow<List<TrustedContact>> = _trustedContacts.asStateFlow()
 
     private val _neighbors = MutableStateFlow<List<NeighborNode>>(emptyList())
     val neighbors: StateFlow<List<NeighborNode>> = _neighbors.asStateFlow()
@@ -260,6 +271,90 @@ class AetherMeshRouter(
         }
     }
 
+    fun restoreTrustedContacts(contacts: List<TrustedContact>) {
+        contacts.forEach { c ->
+            if (AetherCrypto.isValidEcPublicKeyB64(c.publicKeyB64)) {
+                trustedContactsMap[c.publicKeyB64] = c
+                crypto.computePairwiseBeaconKey(c.publicKeyB64)?.let { key ->
+                    pairwiseBeaconKeys[c.publicKeyB64] = key
+                }
+            }
+        }
+        emitTrustedContacts()
+        reEvaluateNeighborTrust()
+    }
+
+    fun verifyOrTrustContact(
+        alias: String,
+        publicKeyB64: String,
+        isQrVerified: Boolean = true
+    ): TrustedContact? {
+        val cleanPub = publicKeyB64.trim()
+        if (cleanPub == crypto.identityPublicKeyB64()) return null
+        if (!AetherCrypto.isValidEcPublicKeyB64(cleanPub)) return null
+        val fp = AetherCrypto.identityFingerprintForB64(cleanPub) ?: return null
+        val cleanAlias = sanitizeRemoteAlias(alias, fp.hashCode())
+        val contact = TrustedContact(
+            alias = cleanAlias,
+            publicKeyB64 = cleanPub,
+            fingerprint = fp,
+            verifiedAtMs = System.currentTimeMillis(),
+            isQrVerified = isQrVerified
+        )
+        trustedContactsMap[cleanPub] = contact
+        crypto.computePairwiseBeaconKey(cleanPub)?.let { key ->
+            pairwiseBeaconKeys[cleanPub] = key
+        }
+        emitTrustedContacts()
+        reEvaluateNeighborTrust()
+        if (isQrVerified) {
+            emitSystemMessage("Contacto verificado: $cleanAlias ($fp)")
+        }
+        return contact
+    }
+
+    fun removeTrustedContact(publicKeyB64: String) {
+        trustedContactsMap.remove(publicKeyB64)
+        pairwiseBeaconKeys.remove(publicKeyB64)
+        emitTrustedContacts()
+        reEvaluateNeighborTrust()
+    }
+
+    private fun emitTrustedContacts() {
+        _trustedContacts.value = trustedContactsMap.values.sortedBy { it.alias.lowercase(Locale.US) }
+    }
+
+    private fun hasAliasCollisionWithVerified(alias: String, provenPubKeyB64: String?): Boolean {
+        val norm = alias.trim().lowercase(Locale.US)
+        if (norm.isEmpty()) return false
+        val matchesVerified = trustedContactsMap.values.any {
+            it.isQrVerified &&
+                it.alias.trim().lowercase(Locale.US) == norm &&
+                it.publicKeyB64 != provenPubKeyB64
+        }
+        if (matchesVerified) return true
+        val pinnedTofu = tofuKeysByAlias[norm]
+        return pinnedTofu != null && provenPubKeyB64 != null && pinnedTofu != provenPubKeyB64
+    }
+
+    private fun reEvaluateNeighborTrust() {
+        var changed = false
+        for ((nodeId, node) in neighborsMap) {
+            val pk = node.identityPublicKeyB64
+            val nextStatus = when {
+                pk != null && trustedContactsMap[pk]?.isQrVerified == true -> IdentityTrustStatus.VERIFIED
+                hasAliasCollisionWithVerified(node.alias, pk) -> IdentityTrustStatus.SPOOF_WARNING
+                pk != null -> IdentityTrustStatus.KNOWN_TOFU
+                else -> IdentityTrustStatus.UNVERIFIED
+            }
+            if (nextStatus != node.trustStatus) {
+                neighborsMap[nodeId] = node.copy(trustStatus = nextStatus)
+                changed = true
+            }
+        }
+        if (changed) emitNeighbors()
+    }
+
     fun addOrUpdateChannel(channel: MeshChannel) {
         channelsMap[channel.channelHash] = channel
         emitChannels()
@@ -314,12 +409,20 @@ class AetherMeshRouter(
     }
 
     fun buildBeaconPacket(): AetherPacket {
+        val ecdhPub = crypto.getPublicKeyEncoded()
         val json = JSONObject().apply {
             put("alias", nodeAlias)
             put("bat", batteryPercent)
             put("wifi", true)
             put("bridge", isBridgeRelayEnabled)
-            put("pk", Base64.getEncoder().encodeToString(crypto.getPublicKeyEncoded()))
+            put("pk", Base64.getEncoder().encodeToString(ecdhPub))
+            if (pairwiseBeaconKeys.isNotEmpty()) {
+                val tags = JSONArray()
+                pairwiseBeaconKeys.values.take(6).forEach { pairKey ->
+                    tags.put(crypto.computeRotatingBeaconTag(pairKey, crypto.ephemeralNodeId, ecdhPub))
+                }
+                put("ctags", tags)
+            }
         }
         return AetherPacket(
             type = PacketType.BEACON,
@@ -351,17 +454,30 @@ class AetherMeshRouter(
         val trimmed = text.trim()
         if (trimmed.isEmpty()) return false
 
-        val json = JSONObject().apply {
-            put("alias", nodeAlias)
-            put("txt", trimmed)
-            put("ts", System.currentTimeMillis())
-        }.toString().toByteArray(Charsets.UTF_8)
-
         val isChannelMsg = destinationId == AetherPacket.BROADCAST_ID && channelHash != null
         val targetChannel = if (isChannelMsg) channelsMap[channelHash] ?: MeshChannel.publicDefault() else null
         val headerChannelHash = targetChannel?.channelHash ?: AetherCrypto.PUBLIC_CHANNEL_HASH
         val msgId = random.nextInt()
         val aad = AetherPacket.buildImmutableAad(PacketType.DATA, headerChannelHash, msgId, crypto.ephemeralNodeId, destinationId)
+        val shouldAttachProof = !isChannelMsg || (targetChannel != null && !targetChannel.isPublic)
+
+        val json = JSONObject().apply {
+            put("alias", nodeAlias)
+            put("txt", trimmed)
+            put("ts", System.currentTimeMillis())
+            if (shouldAttachProof) {
+                val authBytes = AetherCrypto.buildCanonicalAuthBytes(
+                    PacketType.DATA.code,
+                    headerChannelHash,
+                    msgId,
+                    crypto.ephemeralNodeId,
+                    destinationId,
+                    trimmed
+                )
+                put("idpk", crypto.identityPublicKeyB64())
+                put("idsig", crypto.signIdentityPayload(authBytes))
+            }
+        }.toString().toByteArray(Charsets.UTF_8)
 
         val (encPayload, flags, usedEcdh) = if (isChannelMsg && targetChannel != null) {
             val enc = crypto.encryptWithKey(json, targetChannel.keyBytes, aad)
@@ -410,6 +526,8 @@ class AetherMeshRouter(
                 status = DeliveryStatus.SENT,
                 isEncrypted = true,
                 isEcdhPrivate = usedEcdh,
+                trustStatus = IdentityTrustStatus.VERIFIED,
+                senderFingerprint = crypto.identityFingerprint(),
                 fragmentCount = frags.size,
                 byteSize = encPayload.size
             )
@@ -426,19 +544,33 @@ class AetherMeshRouter(
         channelHash: Short? = AetherCrypto.PUBLIC_CHANNEL_HASH,
         note: String = ""
     ): Boolean {
+        val isChannelMsg = destinationId == AetherPacket.BROADCAST_ID && channelHash != null
+        val targetChannel = if (isChannelMsg) channelsMap[channelHash] ?: MeshChannel.publicDefault() else null
+        val headerChannelHash = targetChannel?.channelHash ?: AetherCrypto.PUBLIC_CHANNEL_HASH
+        val msgId = random.nextInt()
+        val aad = AetherPacket.buildImmutableAad(PacketType.GPS_PIN, headerChannelHash, msgId, crypto.ephemeralNodeId, destinationId)
+        val shouldAttachProof = !isChannelMsg || (targetChannel != null && !targetChannel.isPublic)
+
         val json = JSONObject().apply {
             put("alias", nodeAlias)
             put("lat", latitude)
             put("lon", longitude)
             put("acc", accuracyMeters.toDouble())
             put("note", note)
+            if (shouldAttachProof) {
+                val contentStr = String.format(Locale.US, "%.6f,%.6f|%s", latitude, longitude, note)
+                val authBytes = AetherCrypto.buildCanonicalAuthBytes(
+                    PacketType.GPS_PIN.code,
+                    headerChannelHash,
+                    msgId,
+                    crypto.ephemeralNodeId,
+                    destinationId,
+                    contentStr
+                )
+                put("idpk", crypto.identityPublicKeyB64())
+                put("idsig", crypto.signIdentityPayload(authBytes))
+            }
         }.toString().toByteArray(Charsets.UTF_8)
-
-        val isChannelMsg = destinationId == AetherPacket.BROADCAST_ID && channelHash != null
-        val targetChannel = if (isChannelMsg) channelsMap[channelHash] ?: MeshChannel.publicDefault() else null
-        val headerChannelHash = targetChannel?.channelHash ?: AetherCrypto.PUBLIC_CHANNEL_HASH
-        val msgId = random.nextInt()
-        val aad = AetherPacket.buildImmutableAad(PacketType.GPS_PIN, headerChannelHash, msgId, crypto.ephemeralNodeId, destinationId)
 
         val (encPayload, flags, usedEcdh) = if (isChannelMsg && targetChannel != null) {
             Triple(
@@ -485,6 +617,8 @@ class AetherMeshRouter(
                 status = DeliveryStatus.SENT,
                 isEncrypted = true,
                 isEcdhPrivate = usedEcdh,
+                trustStatus = IdentityTrustStatus.VERIFIED,
+                senderFingerprint = crypto.identityFingerprint(),
                 latitude = latitude,
                 longitude = longitude,
                 accuracyMeters = accuracyMeters,
@@ -952,20 +1086,54 @@ class AetherMeshRouter(
             val bat = json.optInt("bat", packet.batteryPct)
             val wifiCap = json.optBoolean("wifi", false)
             val pkB64 = json.optString("pk", "")
+            val pkBytes = if (pkB64.isNotEmpty()) Base64.getDecoder().decode(pkB64) else ByteArray(0)
             var hasKey = crypto.hasSharedKeyForPeer(packet.srcId)
-            if (pkB64.isNotEmpty()) {
-                hasKey = crypto.registerPeerPublicKey(packet.srcId, Base64.getDecoder().decode(pkB64)) || hasKey
+            if (pkBytes.isNotEmpty()) {
+                hasKey = crypto.registerPeerPublicKey(packet.srcId, pkBytes) || hasKey
             }
+
+            // Verify rotating pairwise HMAC beacon tags (privacy-preserving anti-spoofing)
+            val ctags = json.optJSONArray("ctags")
+            var matchedContact: TrustedContact? = null
+            if (ctags != null && pkBytes.isNotEmpty()) {
+                val candidateList = (0 until ctags.length()).mapNotNull { idx ->
+                    ctags.optString(idx, "").takeIf { it.isNotEmpty() }
+                }
+                if (candidateList.isNotEmpty()) {
+                    outer@ for ((contactPub, pairKey) in pairwiseBeaconKeys) {
+                        for (tag in candidateList) {
+                            if (crypto.verifyRotatingBeaconTag(pairKey, packet.srcId, pkBytes, tag)) {
+                                matchedContact = trustedContactsMap[contactPub]
+                                break@outer
+                            }
+                        }
+                    }
+                }
+            }
+
             val existing = neighborsMap[packet.srcId]
+            val resolvedPub = matchedContact?.publicKeyB64 ?: existing?.identityPublicKeyB64
+            val resolvedFp = matchedContact?.fingerprint ?: existing?.identityFingerprint
+            val resolvedTrust = when {
+                matchedContact?.isQrVerified == true -> IdentityTrustStatus.VERIFIED
+                resolvedPub != null && trustedContactsMap[resolvedPub]?.isQrVerified == true -> IdentityTrustStatus.VERIFIED
+                hasAliasCollisionWithVerified(alias, resolvedPub) -> IdentityTrustStatus.SPOOF_WARNING
+                resolvedPub != null -> IdentityTrustStatus.KNOWN_TOFU
+                else -> IdentityTrustStatus.UNVERIFIED
+            }
+
             neighborsMap[packet.srcId] = (existing ?: NeighborNode(packet.srcId, alias, rssi)).copy(
-                alias = alias,
+                alias = matchedContact?.alias ?: alias,
                 rssi = rssi,
                 batteryPercent = bat,
                 lastSeenMs = System.currentTimeMillis(),
                 transportType = transport,
                 hasEcdhKey = hasKey,
                 wifiDirectCapable = wifiCap,
-                bluetoothAddress = bluetoothAddress ?: existing?.bluetoothAddress
+                bluetoothAddress = bluetoothAddress ?: existing?.bluetoothAddress,
+                trustStatus = resolvedTrust,
+                identityFingerprint = resolvedFp,
+                identityPublicKeyB64 = resolvedPub
             )
             emitNeighbors()
         }
@@ -1011,18 +1179,85 @@ class AetherMeshRouter(
         }
     }
 
+    private fun resolveIncomingSenderTrust(
+        packet: AetherPacket,
+        alias: String,
+        idpk: String,
+        idsig: String,
+        canonicalContent: String
+    ): Pair<IdentityTrustStatus, String?>? {
+        if (idpk.isNotEmpty() || idsig.isNotEmpty()) {
+            val authBytes = AetherCrypto.buildCanonicalAuthBytes(
+                packet.type.code,
+                packet.channelHash,
+                packet.msgId,
+                packet.srcId,
+                packet.dstId,
+                canonicalContent
+            )
+            if (!AetherCrypto.verifyIdentitySignature(idpk, authBytes, idsig)) {
+                return null // Forged or corrupted ECDSA signature -> drop packet
+            }
+            val fp = AetherCrypto.identityFingerprintForB64(idpk) ?: return null
+            val trusted = trustedContactsMap[idpk]
+            val normAlias = alias.trim().lowercase(Locale.US)
+            val trustStatus = when {
+                trusted?.isQrVerified == true -> IdentityTrustStatus.VERIFIED
+                hasAliasCollisionWithVerified(alias, idpk) -> IdentityTrustStatus.SPOOF_WARNING
+                else -> {
+                    tofuKeysByAlias.putIfAbsent(normAlias, idpk)
+                    IdentityTrustStatus.KNOWN_TOFU
+                }
+            }
+            neighborsMap[packet.srcId]?.let { existing ->
+                val upgradedStatus = if (trustStatus == IdentityTrustStatus.SPOOF_WARNING) {
+                    IdentityTrustStatus.SPOOF_WARNING
+                } else if (existing.trustStatus == IdentityTrustStatus.VERIFIED || trustStatus == IdentityTrustStatus.VERIFIED) {
+                    IdentityTrustStatus.VERIFIED
+                } else {
+                    trustStatus
+                }
+                neighborsMap[packet.srcId] = existing.copy(
+                    trustStatus = upgradedStatus,
+                    identityFingerprint = fp,
+                    identityPublicKeyB64 = idpk
+                )
+                emitNeighbors()
+            }
+            return trustStatus to fp
+        }
+
+        val status = if (hasAliasCollisionWithVerified(alias, null)) {
+            IdentityTrustStatus.SPOOF_WARNING
+        } else {
+            IdentityTrustStatus.UNVERIFIED
+        }
+        return status to null
+    }
+
     private fun handleDataMessage(packet: AetherPacket, fullPayload: ByteArray, transport: TransportType): Boolean {
         val decrypted = decryptIncoming(packet, fullPayload) ?: return false
         return runCatching {
             val json = JSONObject(decrypted.toString(Charsets.UTF_8))
             val text = json.optString("txt", "")
             if (text.isBlank()) return false
+            val senderAlias = sanitizeRemoteAlias(json.optString("alias", aliasOf(packet.srcId)), packet.srcId)
+            val idpk = json.optString("idpk", "")
+            val idsig = json.optString("idsig", "")
+            val (trustStatus, senderFp) = resolveIncomingSenderTrust(
+                packet = packet,
+                alias = senderAlias,
+                idpk = idpk,
+                idsig = idsig,
+                canonicalContent = text
+            ) ?: return false
+
             appendMessage(
                 MeshMessage(
                     id = UUID.randomUUID().toString(),
                     msgId = packet.msgId,
                     senderId = packet.srcId,
-                    senderAlias = sanitizeRemoteAlias(json.optString("alias", aliasOf(packet.srcId)), packet.srcId),
+                    senderAlias = senderAlias,
                     destinationId = packet.dstId,
                     channelHash = if (packet.isChannelScoped) packet.channelHash else null,
                     isOutgoing = false,
@@ -1033,6 +1268,8 @@ class AetherMeshRouter(
                     status = DeliveryStatus.DELIVERED,
                     isEncrypted = packet.isEncrypted,
                     isEcdhPrivate = packet.isEcdhPrivate,
+                    trustStatus = trustStatus,
+                    senderFingerprint = senderFp,
                     fragmentCount = packet.totalFrags,
                     byteSize = fullPayload.size
                 )
@@ -1048,6 +1285,19 @@ class AetherMeshRouter(
             val lat = json.getDouble("lat")
             val lon = json.getDouble("lon")
             val acc = json.optDouble("acc", 10.0).toFloat()
+            val note = json.optString("note", "")
+            val senderAlias = sanitizeRemoteAlias(json.optString("alias", aliasOf(packet.srcId)), packet.srcId)
+            val idpk = json.optString("idpk", "")
+            val idsig = json.optString("idsig", "")
+            val canonicalGps = String.format(Locale.US, "%.6f,%.6f|%s", lat, lon, note)
+            val (trustStatus, senderFp) = resolveIncomingSenderTrust(
+                packet = packet,
+                alias = senderAlias,
+                idpk = idpk,
+                idsig = idsig,
+                canonicalContent = canonicalGps
+            ) ?: return false
+
             neighborsMap[packet.srcId]?.let {
                 neighborsMap[packet.srcId] = it.copy(lastLatitude = lat, lastLongitude = lon)
                 emitNeighbors()
@@ -1057,17 +1307,19 @@ class AetherMeshRouter(
                     id = UUID.randomUUID().toString(),
                     msgId = packet.msgId,
                     senderId = packet.srcId,
-                    senderAlias = sanitizeRemoteAlias(json.optString("alias", aliasOf(packet.srcId)), packet.srcId),
+                    senderAlias = senderAlias,
                     destinationId = packet.dstId,
                     channelHash = if (packet.isChannelScoped) packet.channelHash else null,
                     isOutgoing = false,
                     type = MeshMessageType.GPS_PIN,
-                    text = json.optString("note", String.format("%.5f, %.5f", lat, lon)),
+                    text = note.ifEmpty { String.format("%.5f, %.5f", lat, lon) },
                     transport = transport,
                     hopCount = packet.hopCount,
                     status = DeliveryStatus.DELIVERED,
                     isEncrypted = packet.isEncrypted,
                     isEcdhPrivate = packet.isEcdhPrivate,
+                    trustStatus = trustStatus,
+                    senderFingerprint = senderFp,
                     latitude = lat,
                     longitude = lon,
                     accuracyMeters = acc,
@@ -1151,11 +1403,18 @@ class AetherMeshRouter(
         val decrypted = crypto.decryptWithKey(packet.payload, pubKey, packet.immutableAad()) ?: return
         runCatching {
             val json = JSONObject(decrypted.toString(Charsets.UTF_8))
+            val senderAlias = sanitizeRemoteAlias(json.optString("alias", aliasOf(packet.srcId)), packet.srcId)
+            val neighbor = neighborsMap[packet.srcId]
+            val sosTrust = when {
+                neighbor?.trustStatus == IdentityTrustStatus.VERIFIED -> IdentityTrustStatus.VERIFIED
+                hasAliasCollisionWithVerified(senderAlias, neighbor?.identityPublicKeyB64) -> IdentityTrustStatus.SPOOF_WARNING
+                else -> neighbor?.trustStatus ?: IdentityTrustStatus.UNVERIFIED
+            }
             val msg = MeshMessage(
                 id = UUID.randomUUID().toString(),
                 msgId = packet.msgId,
                 senderId = packet.srcId,
-                senderAlias = sanitizeRemoteAlias(json.optString("alias", aliasOf(packet.srcId)), packet.srcId),
+                senderAlias = senderAlias,
                 destinationId = AetherPacket.BROADCAST_ID,
                 channelHash = AetherCrypto.PUBLIC_CHANNEL_HASH,
                 isOutgoing = false,
@@ -1165,6 +1424,8 @@ class AetherMeshRouter(
                 hopCount = packet.hopCount,
                 status = DeliveryStatus.DELIVERED,
                 isEncrypted = true,
+                trustStatus = sosTrust,
+                senderFingerprint = neighbor?.identityFingerprint,
                 latitude = if (json.has("lat")) json.getDouble("lat") else null,
                 longitude = if (json.has("lon")) json.getDouble("lon") else null
             )
@@ -1382,6 +1643,7 @@ class AetherMeshRouter(
             maxTokens = tokenBucket.capacity.toFloat(),
             nextRotationSeconds = (crypto.msUntilNextRotation() / 1000L),
             keyFingerprint = crypto.keyFingerprintHex(),
+            identityFingerprint = crypto.identityFingerprint(),
             activeChannelsCount = channelsMap.size
         )
     }

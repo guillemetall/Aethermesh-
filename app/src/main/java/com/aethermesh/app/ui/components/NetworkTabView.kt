@@ -21,17 +21,22 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BatteryAlert
 import androidx.compose.material.icons.rounded.BatterySaver
+import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.PowerSettingsNew
+import androidx.compose.material.icons.rounded.QrCode2
+import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Translate
+import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenuItem
@@ -61,6 +66,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
@@ -70,6 +76,7 @@ import com.aethermesh.app.model.MeshChannel
 import com.aethermesh.app.model.MeshRadioState
 import com.aethermesh.app.model.MeshTelemetry
 import com.aethermesh.app.model.RelayMode
+import com.aethermesh.app.model.TrustedContact
 import com.aethermesh.app.util.DeviceCapabilities
 import com.aethermesh.app.util.ErrorLogEntry
 import com.aethermesh.app.util.ErrorLogStore
@@ -99,11 +106,17 @@ fun NetworkTabView(
     activeChannel: MeshChannel,
     deviceCapabilities: DeviceCapabilities = DeviceCapabilities(),
     errorLogsState: StateFlow<List<ErrorLogEntry>> = MutableStateFlow(emptyList()),
+    trustedContacts: List<TrustedContact> = emptyList(),
+    identityFingerprint: String = "0000:0000:0000:0000",
     onSelectRelayMode: (RelayMode) -> Unit,
     onToggleWebPortal: (Boolean) -> Unit,
     onUpdateAlias: (String) -> Unit,
     onUpdateActiveKey: (String) -> Unit,
     onRotateIdentity: () -> Unit,
+    onShowIdentityQr: () -> Unit = {},
+    onScanContactQrCamera: () -> Unit = {},
+    onScanContactQrGallery: () -> Unit = {},
+    onRemoveTrustedContact: (String) -> Unit = {},
     onUrlCopied: () -> Unit,
     onErrorLogsCopied: () -> Unit = {},
     onClearErrorLogs: () -> Unit = {},
@@ -235,13 +248,19 @@ fun NetworkTabView(
         item(key = "security_card") {
             SecurityIdentityCard(
                 telemetryState = telemetryState,
+                identityFingerprint = identityFingerprint,
+                trustedContacts = trustedContacts,
                 passDraft = passDraft,
                 onPassDraftChange = { passDraft = it },
                 onUpdateAlias = onUpdateAlias,
                 onUpdateActiveKey = {
                     onUpdateActiveKey(passDraft)
                     passDraft = ""
-                }
+                },
+                onShowIdentityQr = onShowIdentityQr,
+                onScanContactQrCamera = onScanContactQrCamera,
+                onScanContactQrGallery = onScanContactQrGallery,
+                onRemoveTrustedContact = onRemoveTrustedContact
             )
         }
 
@@ -770,13 +789,24 @@ private fun LiveTelemetryCard(
 @Composable
 private fun SecurityIdentityCard(
     telemetryState: StateFlow<MeshTelemetry>,
+    identityFingerprint: String,
+    trustedContacts: List<TrustedContact>,
     passDraft: String,
     onPassDraftChange: (String) -> Unit,
     onUpdateAlias: (String) -> Unit,
-    onUpdateActiveKey: () -> Unit
+    onUpdateActiveKey: () -> Unit,
+    onShowIdentityQr: () -> Unit,
+    onScanContactQrCamera: () -> Unit,
+    onScanContactQrGallery: () -> Unit,
+    onRemoveTrustedContact: (String) -> Unit
 ) {
     val telemetry by telemetryState.collectAsStateWithLifecycle()
     var aliasDraft by remember(telemetry.alias) { mutableStateOf(telemetry.alias) }
+    val resolvedFingerprint = if (telemetry.identityFingerprint != "0000:0000:0000:0000") {
+        telemetry.identityFingerprint
+    } else {
+        identityFingerprint
+    }
     Surface(
         color = MeshSurfaceHigh,
         shape = RoundedCornerShape(18.dp),
@@ -788,6 +818,149 @@ private fun SecurityIdentityCard(
                 Icon(Icons.Rounded.Security, null, tint = MeshCyan, modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(stringResource(R.string.security_section_title), style = MaterialTheme.typography.titleSmall, color = MeshTextPrimary, fontWeight = FontWeight.Bold)
+            }
+
+            // Verifiable ECDSA P-256 identity fingerprint + offline QR pairing
+            Surface(
+                color = MeshGreenContainer.copy(alpha = 0.45f),
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(1.dp, MeshGreen.copy(alpha = 0.45f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.VerifiedUser, null, tint = MeshGreen, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = stringResource(R.string.identity_fingerprint_label),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MeshGreen,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                    Text(
+                        text = resolvedFingerprint,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontFamily = FontFamily.Monospace,
+                        color = MeshTextPrimary,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.testTag("identity_fingerprint_text")
+                    )
+                    Button(
+                        onClick = onShowIdentityQr,
+                        colors = ButtonDefaults.buttonColors(containerColor = MeshGreen, contentColor = MeshVoid),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("show_identity_qr_button")
+                    ) {
+                        Icon(Icons.Rounded.QrCode2, null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(stringResource(R.string.identity_show_qr), fontWeight = FontWeight.Bold)
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = onScanContactQrCamera,
+                            border = BorderStroke(1.dp, MeshCyan.copy(alpha = 0.6f)),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .testTag("scan_contact_cam_button")
+                        ) {
+                            Icon(Icons.Rounded.CameraAlt, null, tint = MeshCyan, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text(
+                                text = stringResource(R.string.identity_scan_qr_cam),
+                                color = MeshCyan,
+                                style = MaterialTheme.typography.labelSmall,
+                                maxLines = 1
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = onScanContactQrGallery,
+                            border = BorderStroke(1.dp, MeshCyan.copy(alpha = 0.6f)),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .testTag("scan_contact_gallery_button")
+                        ) {
+                            Icon(Icons.Rounded.QrCodeScanner, null, tint = MeshCyan, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text(
+                                text = stringResource(R.string.identity_scan_qr_gallery),
+                                color = MeshCyan,
+                                style = MaterialTheme.typography.labelSmall,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Trusted / Verified Contacts management
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = stringResource(R.string.trusted_contacts_title, trustedContacts.size),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MeshTextPrimary,
+                    fontWeight = FontWeight.SemiBold
+                )
+                if (trustedContacts.isEmpty()) {
+                    Text(
+                        text = stringResource(R.string.trusted_contacts_empty),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MeshTextMuted
+                    )
+                } else {
+                    trustedContacts.forEach { contact ->
+                        Surface(
+                            color = MeshSurface,
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, MeshGreen.copy(alpha = 0.4f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("trusted_contact_item_${contact.fingerprint}")
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 10.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.Rounded.VerifiedUser, null, tint = MeshGreen, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = contact.alias,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MeshTextPrimary,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Text(
+                                        text = contact.fingerprint,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontFamily = FontFamily.Monospace,
+                                        color = MeshGreen
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { onRemoveTrustedContact(contact.publicKeyB64) },
+                                    modifier = Modifier.testTag("remove_trusted_contact_${contact.fingerprint}")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.DeleteOutline,
+                                        contentDescription = stringResource(R.string.trusted_contact_remove_cd),
+                                        tint = MeshRed,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
             }
 
             Row(verticalAlignment = Alignment.CenterVertically) {

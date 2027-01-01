@@ -40,6 +40,66 @@ enum class RelayMode(val label: String) {
     SOS_ONLY("Solo SOS")
 }
 
+enum class IdentityTrustStatus {
+    VERIFIED,
+    KNOWN_TOFU,
+    UNVERIFIED,
+    SPOOF_WARNING
+}
+
+@Immutable
+data class TrustedContact(
+    val alias: String,
+    val publicKeyB64: String,
+    val fingerprint: String,
+    val verifiedAtMs: Long = System.currentTimeMillis(),
+    val isQrVerified: Boolean = true
+) {
+    companion object {
+        fun encodeList(contacts: List<TrustedContact>): String {
+            val arr = org.json.JSONArray()
+            contacts.forEach { c ->
+                arr.put(
+                    org.json.JSONObject().apply {
+                        put("alias", c.alias)
+                        put("pub", c.publicKeyB64)
+                        put("fp", c.fingerprint)
+                        put("ts", c.verifiedAtMs)
+                        put("qr", c.isQrVerified)
+                    }
+                )
+            }
+            return arr.toString()
+        }
+
+        fun decodeList(jsonStr: String?): List<TrustedContact> {
+            if (jsonStr.isNullOrBlank()) return emptyList()
+            val list = mutableListOf<TrustedContact>()
+            runCatching {
+                val arr = org.json.JSONArray(jsonStr)
+                for (i in 0 until arr.length()) {
+                    val o = arr.getJSONObject(i)
+                    val pub = o.optString("pub", "").trim()
+                    val fp = o.optString("fp", "").trim()
+                    val alias = o.optString("alias", "").trim()
+                    if (pub.isNotEmpty() && fp.isNotEmpty() && alias.isNotEmpty()) {
+                        list.add(
+                            TrustedContact(
+                                alias = alias,
+                                publicKeyB64 = pub,
+                                fingerprint = fp,
+                                verifiedAtMs = o.optLong("ts", System.currentTimeMillis()),
+                                isQrVerified = o.optBoolean("qr", true)
+                            )
+                        )
+                    }
+                }
+            }
+            return list
+        }
+    }
+}
+
 @Immutable
 data class MeshMessage(
     val id: String,
@@ -57,6 +117,8 @@ data class MeshMessage(
     val status: DeliveryStatus = DeliveryStatus.SENT,
     val isEncrypted: Boolean = true,
     val isEcdhPrivate: Boolean = false,
+    val trustStatus: IdentityTrustStatus = IdentityTrustStatus.UNVERIFIED,
+    val senderFingerprint: String? = null,
     val latitude: Double? = null,
     val longitude: Double? = null,
     val accuracyMeters: Float? = null,
@@ -92,6 +154,7 @@ data class MeshTelemetry(
     val maxTokens: Float = 10f,
     val nextRotationSeconds: Long = 600L,
     val keyFingerprint: String = "00:00:00:00",
+    val identityFingerprint: String = "0000:0000:0000:0000",
     val activeChannelsCount: Int = 1
 )
 

@@ -281,4 +281,21 @@
     <string name="guide_credits_body">AetherMesh est une solution décentralisée de communication tactique hors ligne.\n\nComposants open source inclus :\n• Kotlin, Kotlin Coroutines et Jetpack Compose Material 3 (Apache 2.0)\n• AndroidX Core et Lifecycle (Apache 2.0)\n• NanoHTTPD pour le portail web local sur Hotspot (BSD-3-Clause)\n• ZXing Core pour la génération et lecture hors ligne de QR (Apache 2.0)</string>
     <string name="guide_license_title">7. Licence GNU GPL v3.0</string>
     <string name="guide_license_body">Copyright (C) 2026 AetherMesh contributors.\n\nCe programme est un logiciel libre : vous pouvez le redistribuer et/ou le modifier selon les termes de la Licence Publique Générale GNU publiée par la Free Software Foundation, version 3 (GPL-3.0) ou ultérieure.\n\nDistribué sans AUCUNE GARANTIE. En situation d’urgence réelle, vérifiez toujours l’autonomie et la portée physique de votre appareil.</string>
+
+    <string name="identity_fingerprint_label">Empreinte ECDSA P-256</string>
+    <string name="identity_show_qr">Mon QR contact</string>
+    <string name="identity_scan_qr_cam">Scanner contact</string>
+    <string name="identity_scan_qr_gallery">QR galerie</string>
+    <string name="identity_qr_title">Carte QR d’identité</string>
+    <string name="identity_qr_desc">Partagez ce QR en personne pour que vos contacts vérifient vos messages via ECDSA P-256 sans exposer votre clé sur la radio ouverte.</string>
+    <string name="identity_copy_link">Copier le lien</string>
+    <string name="identity_link_copied">Lien d’identité copié</string>
+    <string name="trusted_contacts_title">Contacts vérifiés (%1$d)</string>
+    <string name="trusted_contacts_empty">Aucun contact vérifié pour l’instant. Scannez son QR en personne ou épinglez sa clé TOFU depuis Nœuds.</string>
+    <string name="trusted_contact_remove_cd">Supprimer le contact vérifié</string>
+    <string name="peer_pin_verify_action">Épingler contact</string>
+    <string name="trust_verified">Vérifié</string>
+    <string name="trust_known_tofu">Clé connue</string>
+    <string name="trust_unverified">Non vérifié</string>
+    <string name="trust_spoof_warning">Usurpation possible !</string>
 </resources>

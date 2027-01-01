@@ -1,5 +1,8 @@
 package com.aethermesh.app.ui.components
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -18,8 +21,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.QrCodeScanner
+import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -44,8 +49,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
@@ -60,6 +67,7 @@ import com.aethermesh.app.model.MeshChannel
 import com.example.R
 import com.example.ui.theme.MeshBorder
 import com.example.ui.theme.MeshCyan
+import com.example.ui.theme.MeshGreen
 import com.example.ui.theme.MeshSurface
 import com.example.ui.theme.MeshSurfaceHigh
 import com.example.ui.theme.MeshTextMuted
@@ -267,6 +275,109 @@ fun ChannelQrDialog(
             Button(
                 onClick = onDismiss,
                 colors = ButtonDefaults.buttonColors(containerColor = MeshCyan, contentColor = MeshVoid)
+            ) {
+                Text(stringResource(R.string.close))
+            }
+        }
+    )
+}
+
+@Composable
+fun IdentityQrDialog(
+    alias: String,
+    fingerprint: String,
+    qrPayload: String,
+    onCopySuccess: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    val qrBitmap = remember(qrPayload) {
+        QrCodeHelper.generateQrBitmap(qrPayload, sizePx = 512)
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = MeshSurface,
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = Icons.Rounded.VerifiedUser,
+                    contentDescription = null,
+                    tint = MeshGreen,
+                    modifier = Modifier.size(22.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Column {
+                    Text(
+                        text = stringResource(R.string.identity_qr_title),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MeshTextPrimary
+                    )
+                    Text(
+                        text = "$alias · $fingerprint",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontFamily = FontFamily.Monospace,
+                        color = MeshGreen
+                    )
+                }
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                if (qrBitmap != null) {
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        border = BorderStroke(1.dp, MeshGreen.copy(alpha = 0.55f)),
+                        color = MeshVoid
+                    ) {
+                        Image(
+                            bitmap = qrBitmap.asImageBitmap(),
+                            contentDescription = "QR $alias",
+                            modifier = Modifier
+                                .size(220.dp)
+                                .padding(10.dp)
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+                Text(
+                    text = stringResource(R.string.identity_qr_desc),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MeshTextSecondary,
+                    textAlign = TextAlign.Center
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                OutlinedButton(
+                    onClick = {
+                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                        cm?.setPrimaryClip(ClipData.newPlainText("AetherMesh Contact", qrPayload))
+                        onCopySuccess()
+                    },
+                    border = BorderStroke(1.dp, MeshCyan.copy(alpha = 0.6f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("copy_identity_link_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.ContentCopy,
+                        contentDescription = null,
+                        tint = MeshCyan,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(stringResource(R.string.identity_copy_link), color = MeshCyan)
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = onDismiss,
+                colors = ButtonDefaults.buttonColors(containerColor = MeshCyan, contentColor = MeshVoid),
+                modifier = Modifier.heightIn(min = 48.dp)
             ) {
                 Text(stringResource(R.string.close))
             }

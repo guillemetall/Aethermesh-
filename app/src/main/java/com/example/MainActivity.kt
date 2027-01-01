@@ -117,7 +117,7 @@ class MainActivity : ComponentActivity() {
                 res
             }
             if (decoded != null) {
-                meshViewModel.joinChannelFromQr(decoded)
+                meshViewModel.handleScannedQr(decoded)
             } else {
                 meshViewModel.showToast("No se detectó un código QR válido en la imagen")
             }
@@ -136,7 +136,7 @@ class MainActivity : ComponentActivity() {
                 res
             }
             if (decoded != null) {
-                meshViewModel.joinChannelFromQr(decoded)
+                meshViewModel.handleScannedQr(decoded)
             } else {
                 meshViewModel.showToast("No se detectó un código QR válido en la foto")
             }

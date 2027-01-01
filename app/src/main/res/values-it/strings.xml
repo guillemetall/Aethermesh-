@@ -281,4 +281,21 @@
     <string name="guide_credits_body">AetherMesh è un progetto di comunicazione tattica decentralizzata offline.\n\nComponenti open source inclusi:\n• Kotlin, Kotlin Coroutines e Jetpack Compose Material 3 (Apache 2.0)\n• AndroidX Core e Lifecycle (Apache 2.0)\n• NanoHTTPD per il portale web locale su Hotspot (BSD-3-Clause)\n• ZXing Core per generazione e lettura offline dei QR (Apache 2.0)</string>
     <string name="guide_license_title">7. Licenza GNU GPL v3.0</string>
     <string name="guide_license_body">Copyright (C) 2026 AetherMesh contributors.\n\nQuesto programma è software libero: puoi ridistribuirlo e/o modificarlo secondo i termini della GNU General Public License pubblicata dalla Free Software Foundation, versione 3 (GPL-3.0) o successiva.\n\nÈ distribuito SENZA ALCUNA GARANZIA. In emergenze reali verifica sempre batteria e copertura fisica del dispositivo.</string>
+
+    <string name="identity_fingerprint_label">Impronta ECDSA P-256</string>
+    <string name="identity_show_qr">Il mio QR contatto</string>
+    <string name="identity_scan_qr_cam">Scansiona contatto</string>
+    <string name="identity_scan_qr_gallery">QR galleria</string>
+    <string name="identity_qr_title">Scheda QR identità</string>
+    <string name="identity_qr_desc">Mostra questo QR di persona per far verificare i tuoi messaggi con ECDSA P-256 senza diffondere la chiave sulla radio aperta.</string>
+    <string name="identity_copy_link">Copia link</string>
+    <string name="identity_link_copied">Link identità copiato</string>
+    <string name="trusted_contacts_title">Contatti verificati (%1$d)</string>
+    <string name="trusted_contacts_empty">Nessun contatto verificato. Scansiona il QR di persona o fissa la chiave TOFU da Nodi.</string>
+    <string name="trusted_contact_remove_cd">Rimuovi contatto verificato</string>
+    <string name="peer_pin_verify_action">Fissa contatto</string>
+    <string name="trust_verified">Verificato</string>
+    <string name="trust_known_tofu">Chiave nota</string>
+    <string name="trust_unverified">Non verificato</string>
+    <string name="trust_spoof_warning">Possibile spoofing!</string>
 </resources>

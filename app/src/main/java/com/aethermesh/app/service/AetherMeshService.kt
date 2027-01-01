@@ -42,6 +42,7 @@ import com.aethermesh.app.model.MeshRadioState
 import com.aethermesh.app.model.PacketType
 import com.aethermesh.app.model.RelayMode
 import com.aethermesh.app.model.TransportType
+import com.aethermesh.app.model.TrustedContact
 import com.aethermesh.app.portal.LocalWebPortal
 import com.aethermesh.app.radio.BleMeshTransceiver
 import com.aethermesh.app.radio.WifiAwareTransport
@@ -85,6 +86,9 @@ class AetherMeshService : Service() {
         private const val KEY_ALIAS = "node_alias"
         private const val KEY_PASSPHRASE = "public_passphrase"
         private const val KEY_CHANNELS_JSON = "saved_channels_json"
+        private const val KEY_TRUSTED_CONTACTS_JSON = "trusted_contacts_json"
+        private const val KEY_IDENTITY_PRIV = "identity_ecdsa_priv"
+        private const val KEY_IDENTITY_PUB = "identity_ecdsa_pub"
         private const val KEY_BRIDGE_RELAY = "bridge_relay_enabled"
         private const val KEY_RELAY_MODE = "relay_mode"
         private const val KEY_MESSAGES_JSON = "saved_messages_json"
@@ -184,13 +188,28 @@ class AetherMeshService : Service() {
             maxBytes = prefs.getInt(KEY_IMG_MAX_BYTES, MediaCompressor.MAX_IMAGE_BYTES)
         )
 
-        crypto = AetherCrypto(savedPass)
+        val savedPriv = KeystoreVault.decrypt(prefs.getString(KEY_IDENTITY_PRIV, null))
+        val savedPub = KeystoreVault.decrypt(prefs.getString(KEY_IDENTITY_PUB, null))
+        val persistedIdentity = if (!savedPriv.isNullOrBlank() && !savedPub.isNullOrBlank()) {
+            savedPriv to savedPub
+        } else null
+
+        crypto = AetherCrypto(savedPass, persistedIdentity)
+        if (persistedIdentity == null) {
+            val (encPriv, encPub) = crypto.exportIdentityKeyPairEncoded()
+            prefs.edit()
+                .putString(KEY_IDENTITY_PRIV, KeystoreVault.encrypt(encPriv))
+                .putString(KEY_IDENTITY_PUB, KeystoreVault.encrypt(encPub))
+                .apply()
+        }
         val defaultAlias = "Aether-${AetherCrypto.formatShortId(crypto.ephemeralNodeId).take(4)}"
         val savedAlias = prefs.getString(KEY_ALIAS, defaultAlias) ?: defaultAlias
         val savedChannelsJson = KeystoreVault.decrypt(prefs.getString(KEY_CHANNELS_JSON, null))
         val savedChannels = MeshChannel.decodeList(savedChannelsJson).map { ch ->
             if (ch.isPublic) ch.copy(passphrase = savedPass) else ch
         }
+        val savedContactsJson = KeystoreVault.decrypt(prefs.getString(KEY_TRUSTED_CONTACTS_JSON, null))
+        val savedContacts = TrustedContact.decodeList(savedContactsJson)
 
         router = AetherMeshRouter(
             crypto = crypto,
@@ -200,6 +219,7 @@ class AetherMeshService : Service() {
             initialBridgeEnabled = savedBridge,
             initialRelayMode = savedRelayMode
         )
+        router.restoreTrustedContacts(savedContacts)
         val savedMessagesJson = KeystoreVault.decrypt(prefs.getString(KEY_MESSAGES_JSON, null))
         router.restoreMessages(decodeMessages(savedMessagesJson))
         router.batteryPercent = readRealBatteryPercent()
@@ -597,6 +617,24 @@ class AetherMeshService : Service() {
         getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
             .putString(KEY_CHANNELS_JSON, KeystoreVault.encrypt(MeshChannel.encodeList(router.channels.value)))
+            .apply()
+    }
+
+    fun verifyOrTrustContact(alias: String, publicKeyB64: String, isQrVerified: Boolean = true): TrustedContact? {
+        val contact = router.verifyOrTrustContact(alias, publicKeyB64, isQrVerified) ?: return null
+        persistTrustedContacts()
+        return contact
+    }
+
+    fun removeTrustedContact(publicKeyB64: String) {
+        router.removeTrustedContact(publicKeyB64)
+        persistTrustedContacts()
+    }
+
+    private fun persistTrustedContacts() {
+        getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_TRUSTED_CONTACTS_JSON, KeystoreVault.encrypt(TrustedContact.encodeList(router.trustedContacts.value)))
             .apply()
     }
 

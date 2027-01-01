@@ -15,6 +15,7 @@ import com.aethermesh.app.model.MeshRadioState
 import com.aethermesh.app.model.MeshTelemetry
 import com.aethermesh.app.model.NeighborNode
 import com.aethermesh.app.model.RelayMode
+import com.aethermesh.app.model.TrustedContact
 import com.aethermesh.app.service.AetherMeshService
 import com.aethermesh.app.ui.components.CompassTarget
 import com.aethermesh.app.util.DeviceCapabilities
@@ -75,7 +76,11 @@ data class AetherUiState(
     val compassTarget: CompassTarget? = null,
     val compassUserLocation: Pair<Double, Double>? = null,
     val missingPermissionsCount: Int = 0,
-    val deviceCapabilities: DeviceCapabilities = DeviceCapabilities()
+    val deviceCapabilities: DeviceCapabilities = DeviceCapabilities(),
+    val trustedContacts: List<TrustedContact> = emptyList(),
+    val identityFingerprint: String = "0000:0000:0000:0000",
+    val identityQrPayload: String = "",
+    val isIdentityQrDialogOpen: Boolean = false
 ) {
     val activeChannel: MeshChannel
         get() = channels.firstOrNull { it.channelHash == activeChannelHash } ?: MeshChannel.publicDefault()
@@ -157,12 +162,20 @@ class AetherMeshViewModel : ViewModel() {
                 radioState = service.radioState.value,
                 nodeAlias = initialTel.alias,
                 nodeIdHex = initialTel.nodeIdHex,
-                imageConfig = service.imageConfig.value
+                imageConfig = service.imageConfig.value,
+                trustedContacts = service.router.trustedContacts.value,
+                identityFingerprint = service.crypto.identityFingerprint(),
+                identityQrPayload = service.crypto.toContactQrPayload(initialTel.alias)
             )
         }
         observerJobs += viewModelScope.launch(Dispatchers.Default) {
             val caps = service.inspectDeviceCapabilities()
             _uiState.update { it.copy(deviceCapabilities = caps) }
+        }
+        observerJobs += viewModelScope.launch {
+            service.router.trustedContacts.collect { list ->
+                _uiState.update { it.copy(trustedContacts = list) }
+            }
         }
 
         observerJobs += viewModelScope.launch {
@@ -243,7 +256,12 @@ class AetherMeshViewModel : ViewModel() {
                 val current = _uiState.value
                 if (current.nodeAlias != tel.alias || current.nodeIdHex != tel.nodeIdHex) {
                     _uiState.update { state ->
-                        state.copy(nodeAlias = tel.alias, nodeIdHex = tel.nodeIdHex)
+                        state.copy(
+                            nodeAlias = tel.alias,
+                            nodeIdHex = tel.nodeIdHex,
+                            identityFingerprint = tel.identityFingerprint,
+                            identityQrPayload = service.crypto.toContactQrPayload(tel.alias)
+                        )
                     }
                 }
             }
@@ -501,6 +519,22 @@ class AetherMeshViewModel : ViewModel() {
         return true
     }
 
+    fun handleScannedQr(rawPayload: String): Boolean {
+        val svc = boundService ?: return false
+        val contactQr = AetherCrypto.parseContactQrPayload(rawPayload)
+        if (contactQr != null) {
+            val saved = svc.verifyOrTrustContact(contactQr.alias, contactQr.publicKeyB64, isQrVerified = true)
+            if (saved != null) {
+                showToast("Contacto verificado por QR: ${saved.alias} (${saved.fingerprint})")
+                return true
+            } else {
+                showToast("Este código QR pertenece a tu propio dispositivo")
+                return false
+            }
+        }
+        return joinChannelFromQr(rawPayload)
+    }
+
     fun joinChannelFromQr(rawPayload: String): Boolean {
         val svc = boundService ?: return false
         val channel = MeshChannel.fromQrPayload(rawPayload)
@@ -523,6 +557,19 @@ class AetherMeshViewModel : ViewModel() {
         }
         showToast("Unido por QR a ${channel.name} (0x${channel.channelHashHex})")
         return true
+    }
+
+    fun verifyNeighborFromSessionKey(peer: NeighborNode): Boolean {
+        val svc = boundService ?: return false
+        val pub = peer.identityPublicKeyB64 ?: return false
+        val saved = svc.verifyOrTrustContact(peer.alias, pub, isQrVerified = true) ?: return false
+        showToast("Contacto fijado: ${saved.alias} (${saved.fingerprint})")
+        return true
+    }
+
+    fun removeTrustedContact(publicKeyB64: String) {
+        boundService?.removeTrustedContact(publicKeyB64)
+        showToast("Contacto eliminado de verificados")
     }
 
     fun removeChannel(channelHash: Short) {
@@ -609,6 +656,10 @@ class AetherMeshViewModel : ViewModel() {
 
     fun showChannelQr(channel: MeshChannel?) {
         _uiState.update { it.copy(qrDialogChannel = channel) }
+    }
+
+    fun setIdentityQrDialogOpen(open: Boolean) {
+        _uiState.update { it.copy(isIdentityQrDialogOpen = open) }
     }
 
     fun showToast(message: String) {

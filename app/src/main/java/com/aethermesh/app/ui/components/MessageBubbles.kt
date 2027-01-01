@@ -39,7 +39,9 @@ import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Radar
 import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -72,6 +74,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.aethermesh.app.media.MediaCompressor
 import com.aethermesh.app.model.DeliveryStatus
+import com.aethermesh.app.model.IdentityTrustStatus
 import com.aethermesh.app.model.MeshMessage
 import com.aethermesh.app.model.MeshMessageType
 import com.aethermesh.app.ui.VoicePlaybackUiState
@@ -154,21 +157,57 @@ fun MessageItem(
         ) {
             Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)) {
                 if (!isOutgoing) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
                         Text(
                             text = message.senderAlias,
                             style = MaterialTheme.typography.labelMedium,
-                            color = MeshCyan,
+                            color = if (message.trustStatus == IdentityTrustStatus.SPOOF_WARNING) MeshRed else MeshCyan,
                             fontWeight = FontWeight.SemiBold
                         )
                         if (message.isEcdhPrivate) {
-                            Spacer(modifier = Modifier.width(5.dp))
                             Icon(
                                 imageVector = Icons.Rounded.Lock,
                                 contentDescription = "ECDH",
                                 tint = MeshGreen,
                                 modifier = Modifier.size(12.dp)
                             )
+                        }
+                        when (message.trustStatus) {
+                            IdentityTrustStatus.VERIFIED -> {
+                                Icon(
+                                    imageVector = Icons.Rounded.VerifiedUser,
+                                    contentDescription = stringResource(R.string.trust_verified),
+                                    tint = MeshGreen,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                            }
+                            IdentityTrustStatus.KNOWN_TOFU -> {
+                                Icon(
+                                    imageVector = Icons.Rounded.Shield,
+                                    contentDescription = stringResource(R.string.trust_known_tofu),
+                                    tint = MeshCyan,
+                                    modifier = Modifier.size(12.dp)
+                                )
+                            }
+                            IdentityTrustStatus.SPOOF_WARNING -> {
+                                Surface(
+                                    color = MeshRedContainer,
+                                    shape = RoundedCornerShape(6.dp),
+                                    border = BorderStroke(1.dp, MeshRed.copy(alpha = 0.7f))
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.trust_spoof_warning),
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                                        color = MeshRed,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                    )
+                                }
+                            }
+                            IdentityTrustStatus.UNVERIFIED -> Unit
                         }
                     }
                     Spacer(modifier = Modifier.height(3.dp))
@@ -313,6 +352,23 @@ private fun SosAlertCard(
                         color = MeshRed,
                         fontWeight = FontWeight.Bold
                     )
+                    if (message.trustStatus == IdentityTrustStatus.VERIFIED) {
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Icon(
+                            imageVector = Icons.Rounded.VerifiedUser,
+                            contentDescription = stringResource(R.string.trust_verified),
+                            tint = MeshGreen,
+                            modifier = Modifier.size(15.dp)
+                        )
+                    } else if (message.trustStatus == IdentityTrustStatus.SPOOF_WARNING) {
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = stringResource(R.string.trust_spoof_warning),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MeshRed,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
                 }
                 Text(
                     text = timeStr,

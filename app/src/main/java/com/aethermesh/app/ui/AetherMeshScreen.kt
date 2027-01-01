@@ -67,6 +67,7 @@ import com.aethermesh.app.ui.components.ChannelQrDialog
 import com.aethermesh.app.ui.components.ChannelsTabView
 import com.aethermesh.app.ui.components.ComposerBar
 import com.aethermesh.app.ui.components.EmptyRadarState
+import com.aethermesh.app.ui.components.IdentityQrDialog
 import com.aethermesh.app.ui.components.MediaPickerDialog
 import com.aethermesh.app.ui.components.MessageItem
 import com.aethermesh.app.ui.components.MicroImagePreviewDialog
@@ -301,6 +302,7 @@ fun AetherMeshScreen(
                         peers = state.peers,
                         onOpenDirectChat = { viewModel.openDirectChat(it) },
                         onWifiDirectCall = { viewModel.connectWifiDirect(it.alias) },
+                        onVerifyPeer = { viewModel.verifyNeighborFromSessionKey(it) },
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -328,11 +330,17 @@ fun AetherMeshScreen(
                         activeChannel = state.activeChannel,
                         deviceCapabilities = state.deviceCapabilities,
                         errorLogsState = viewModel.errorLogs,
+                        trustedContacts = state.trustedContacts,
+                        identityFingerprint = state.identityFingerprint,
                         onSelectRelayMode = { viewModel.setRelayMode(it) },
                         onToggleWebPortal = { viewModel.toggleWebPortal(it) },
                         onUpdateAlias = { viewModel.updateAlias(it) },
                         onUpdateActiveKey = { viewModel.updateActiveChannelPassphrase(it) },
                         onRotateIdentity = { viewModel.rotateIdentityNow() },
+                        onShowIdentityQr = { viewModel.setIdentityQrDialogOpen(true) },
+                        onScanContactQrCamera = onScanQrFromCamera,
+                        onScanContactQrGallery = onScanQrFromGallery,
+                        onRemoveTrustedContact = { viewModel.removeTrustedContact(it) },
                         onUrlCopied = { viewModel.showToast(urlCopiedMsg) },
                         onErrorLogsCopied = { viewModel.showToast(logCopiedMsg) },
                         onClearErrorLogs = {
@@ -408,6 +416,17 @@ fun AetherMeshScreen(
         ChannelQrDialog(
             channel = ch,
             onDismiss = { viewModel.showChannelQr(null) }
+        )
+    }
+
+    if (state.isIdentityQrDialogOpen && state.identityQrPayload.isNotEmpty()) {
+        val linkCopiedMsg = stringResource(R.string.identity_link_copied)
+        IdentityQrDialog(
+            alias = state.nodeAlias,
+            fingerprint = state.identityFingerprint,
+            qrPayload = state.identityQrPayload,
+            onCopySuccess = { viewModel.showToast(linkCopiedMsg) },
+            onDismiss = { viewModel.setIdentityQrDialogOpen(false) }
         )
     }
 

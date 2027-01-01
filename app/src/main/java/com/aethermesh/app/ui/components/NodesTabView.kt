@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -31,6 +32,9 @@ import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Radar
+import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.VerifiedUser
+import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material.icons.rounded.WifiCalling3
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -52,10 +56,12 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.aethermesh.app.model.IdentityTrustStatus
 import com.aethermesh.app.model.NeighborNode
 import com.example.R
 import com.example.ui.theme.MeshAmber
@@ -63,6 +69,9 @@ import com.example.ui.theme.MeshBorder
 import com.example.ui.theme.MeshCyan
 import com.example.ui.theme.MeshCyanBubble
 import com.example.ui.theme.MeshGreen
+import com.example.ui.theme.MeshGreenContainer
+import com.example.ui.theme.MeshRed
+import com.example.ui.theme.MeshRedContainer
 import com.example.ui.theme.MeshSurface
 import com.example.ui.theme.MeshSurfaceHigh
 import com.example.ui.theme.MeshTextMuted
@@ -77,6 +86,7 @@ fun NodesTabView(
     peers: List<NeighborNode>,
     onOpenDirectChat: (Int) -> Unit,
     onWifiDirectCall: (NeighborNode) -> Unit,
+    onVerifyPeer: (NeighborNode) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     LazyColumn(
@@ -147,7 +157,8 @@ fun NodesTabView(
                 DetailedPeerCard(
                     peer = peer,
                     onChatClick = { onOpenDirectChat(peer.nodeId) },
-                    onWifiDirectClick = { onWifiDirectCall(peer) }
+                    onWifiDirectClick = { onWifiDirectCall(peer) },
+                    onVerifyClick = { onVerifyPeer(peer) }
                 )
             }
         }
@@ -244,7 +255,8 @@ private fun TacticalRadarCard(peers: List<NeighborNode>) {
 private fun DetailedPeerCard(
     peer: NeighborNode,
     onChatClick: () -> Unit,
-    onWifiDirectClick: () -> Unit
+    onWifiDirectClick: () -> Unit,
+    onVerifyClick: () -> Unit
 ) {
     val score = peer.compositeScorePercent()
     val scoreColor = when {
@@ -253,11 +265,17 @@ private fun DetailedPeerCard(
         else -> MeshAmber
     }
     val fast = peer.canUseFastTransport()
+    val cardBorder = when {
+        peer.trustStatus == IdentityTrustStatus.SPOOF_WARNING -> MeshRed.copy(alpha = 0.8f)
+        peer.trustStatus == IdentityTrustStatus.VERIFIED -> MeshGreen.copy(alpha = 0.65f)
+        fast -> MeshGreen.copy(alpha = 0.5f)
+        else -> MeshBorder
+    }
 
     Surface(
         color = MeshSurfaceHigh,
         shape = RoundedCornerShape(16.dp),
-        border = BorderStroke(1.dp, if (fast) MeshGreen.copy(alpha = 0.5f) else MeshBorder),
+        border = BorderStroke(1.dp, cardBorder),
         modifier = Modifier
             .fillMaxWidth()
             .testTag("nodes_peer_card_${peer.shortId}")
@@ -288,7 +306,7 @@ private fun DetailedPeerCard(
                         Text(
                             text = peer.alias,
                             style = MaterialTheme.typography.titleSmall,
-                            color = MeshTextPrimary,
+                            color = if (peer.trustStatus == IdentityTrustStatus.SPOOF_WARNING) MeshRed else MeshTextPrimary,
                             fontWeight = FontWeight.Bold
                         )
                         if (peer.hasEcdhKey) {
@@ -305,6 +323,7 @@ private fun DetailedPeerCard(
                         style = MaterialTheme.typography.labelSmall,
                         color = MeshCyan
                     )
+                    PeerTrustBadgeRow(peer = peer)
                 }
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -360,6 +379,91 @@ private fun DetailedPeerCard(
                     Text("Wi-Fi Direct", color = if (fast) MeshGreen else MeshTextSecondary)
                 }
             }
+
+            if (peer.trustStatus == IdentityTrustStatus.KNOWN_TOFU && peer.identityPublicKeyB64 != null) {
+                OutlinedButton(
+                    onClick = onVerifyClick,
+                    border = BorderStroke(1.dp, MeshGreen.copy(alpha = 0.7f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("pin_peer_btn_${peer.shortId}")
+                ) {
+                    Icon(Icons.Rounded.VerifiedUser, null, tint = MeshGreen, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(stringResource(R.string.peer_pin_verify_action), color = MeshGreen, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PeerTrustBadgeRow(peer: NeighborNode) {
+    val (bg, fg, icon, label) = when (peer.trustStatus) {
+        IdentityTrustStatus.VERIFIED -> listOf(
+            MeshGreenContainer,
+            MeshGreen,
+            Icons.Rounded.VerifiedUser,
+            stringResource(R.string.trust_verified)
+        )
+        IdentityTrustStatus.KNOWN_TOFU -> listOf(
+            MeshCyanBubble,
+            MeshCyan,
+            Icons.Rounded.Shield,
+            stringResource(R.string.trust_known_tofu)
+        )
+        IdentityTrustStatus.SPOOF_WARNING -> listOf(
+            MeshRedContainer,
+            MeshRed,
+            Icons.Rounded.Warning,
+            stringResource(R.string.trust_spoof_warning)
+        )
+        IdentityTrustStatus.UNVERIFIED -> listOf(
+            MeshSurface,
+            MeshTextMuted,
+            Icons.Rounded.Shield,
+            stringResource(R.string.trust_unverified)
+        )
+    }
+    @Suppress("UNCHECKED_CAST")
+    val badgeBg = bg as Color
+    val badgeFg = fg as Color
+    val badgeIcon = icon as androidx.compose.ui.graphics.vector.ImageVector
+    val badgeLabel = label as String
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = Modifier.padding(top = 3.dp)
+    ) {
+        Surface(
+            color = badgeBg,
+            shape = RoundedCornerShape(6.dp),
+            border = BorderStroke(1.dp, badgeFg.copy(alpha = 0.5f))
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(badgeIcon, contentDescription = badgeLabel, tint = badgeFg, modifier = Modifier.size(11.dp))
+                Spacer(modifier = Modifier.width(4.dp))
+                Text(
+                    text = badgeLabel,
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                    color = badgeFg,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        }
+        peer.identityFingerprint?.let { fp ->
+            Text(
+                text = fp,
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                fontFamily = FontFamily.Monospace,
+                color = MeshTextMuted,
+                maxLines = 1
+            )
         }
     }
 }

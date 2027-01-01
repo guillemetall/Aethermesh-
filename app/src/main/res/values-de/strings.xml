@@ -281,4 +281,21 @@
     <string name="guide_credits_body">AetherMesh ist eine dezentrale Offline-Lösung für taktische Kommunikation.\n\nEnthaltene Open-Source-Komponenten:\n• Kotlin, Kotlin Coroutines &amp; Jetpack Compose Material 3 (Apache 2.0)\n• AndroidX Core &amp; Lifecycle (Apache 2.0)\n• NanoHTTPD für das lokale Hotspot-Web-Portal (BSD-3-Clause)\n• ZXing Core für Offline-QR-Erzeugung und -Scan (Apache 2.0)</string>
     <string name="guide_license_title">7. GNU GPL v3.0 Lizenz</string>
     <string name="guide_license_body">Copyright (C) 2026 AetherMesh contributors.\n\nDieses Programm ist freie Software: Sie können es unter den Bedingungen der GNU General Public License (Version 3 oder neuer), veröffentlicht von der Free Software Foundation, weitergeben und/oder modifizieren.\n\nDie Bereitstellung erfolgt OHNE JEGLICHE GEWÄHRLEISTUNG. Prüfe im realen Notfall stets Akkustand und physische Funkreichweite.</string>
+
+    <string name="identity_fingerprint_label">ECDSA-P-256-Fingerabdruck</string>
+    <string name="identity_show_qr">Mein Kontakt-QR</string>
+    <string name="identity_scan_qr_cam">Kontakt scannen</string>
+    <string name="identity_scan_qr_gallery">Galerie-QR</string>
+    <string name="identity_qr_title">Identitäts-Kontakt-QR</string>
+    <string name="identity_qr_desc">Zeige diesen QR persönlich, damit andere deine Nachrichten per ECDSA P-256 prüfen können, ohne einen statischen Schlüssel offen zu senden.</string>
+    <string name="identity_copy_link">Link kopieren</string>
+    <string name="identity_link_copied">Identitätslink kopiert</string>
+    <string name="trusted_contacts_title">Verifizierte Kontakte (%1$d)</string>
+    <string name="trusted_contacts_empty">Noch keine verifizierten Kontakte. Scanne einen QR persönlich oder pinne einen TOFU-Schlüssel unter Knoten.</string>
+    <string name="trusted_contact_remove_cd">Verifizierten Kontakt entfernen</string>
+    <string name="peer_pin_verify_action">Kontakt pinnen</string>
+    <string name="trust_verified">Verifiziert</string>
+    <string name="trust_known_tofu">Bekannter Schlüssel</string>
+    <string name="trust_unverified">Ungeprüft</string>
+    <string name="trust_spoof_warning">Mögliche Täuschung!</string>
 </resources>

@@ -281,4 +281,21 @@
     <string name="guide_credits_body">AetherMesh is an off-grid decentralized tactical communication project.\n\nIncluded open-source components:\n• Kotlin, Kotlin Coroutines &amp; Jetpack Compose Material 3 (Apache 2.0)\n• AndroidX Core &amp; Lifecycle (Apache 2.0)\n• NanoHTTPD for the local Hotspot web portal (BSD-3-Clause)\n• ZXing Core for offline QR code generation and scanning (Apache 2.0)</string>
     <string name="guide_license_title">7. GNU GPL v3.0 License</string>
     <string name="guide_license_body">Copyright (C) 2026 AetherMesh contributors.\n\nThis program is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, version 3 (GPL-3.0) or any later version.\n\nIt is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. Always verify battery and radio range in real emergency use.</string>
+
+    <string name="identity_fingerprint_label">ECDSA P-256 Identity Fingerprint</string>
+    <string name="identity_show_qr">My Contact QR</string>
+    <string name="identity_scan_qr_cam">Scan Contact</string>
+    <string name="identity_scan_qr_gallery">Gallery QR</string>
+    <string name="identity_qr_title">Identity Contact QR</string>
+    <string name="identity_qr_desc">Share this QR in person so peers can verify your messages with ECDSA P-256 without broadcasting a static key over open radio.</string>
+    <string name="identity_copy_link">Copy Link</string>
+    <string name="identity_link_copied">Identity link copied</string>
+    <string name="trusted_contacts_title">Verified Contacts (%1$d)</string>
+    <string name="trusted_contacts_empty">No verified contacts yet. Scan their QR in person or pin a known TOFU key from Nodes.</string>
+    <string name="trusted_contact_remove_cd">Remove verified contact</string>
+    <string name="peer_pin_verify_action">Pin Contact</string>
+    <string name="trust_verified">Verified</string>
+    <string name="trust_known_tofu">Known Key</string>
+    <string name="trust_unverified">Unverified</string>
+    <string name="trust_spoof_warning">Possible Spoofing!</string>
 </resources>

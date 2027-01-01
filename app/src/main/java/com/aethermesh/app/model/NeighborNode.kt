@@ -28,7 +28,10 @@ data class NeighborNode(
     val lastLongitude: Double? = null,
     val packetsReceived: Int = 1,
     val expectedPackets: Int = 1,
-    val bluetoothAddress: String? = null
+    val bluetoothAddress: String? = null,
+    val trustStatus: IdentityTrustStatus = IdentityTrustStatus.UNVERIFIED,
+    val identityFingerprint: String? = null,
+    val identityPublicKeyB64: String? = null
 ) {
     val shortId: String get() = String.format("%08X", nodeId)
 

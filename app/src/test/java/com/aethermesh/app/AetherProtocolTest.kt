@@ -467,5 +467,66 @@ class AetherProtocolTest {
         assertFalse(com.aethermesh.app.util.PowerAndRomHelper.isRemoteVersionNewer("v1.0", "1.0"))
         assertFalse(com.aethermesh.app.util.PowerAndRomHelper.isRemoteVersionNewer("v0.9.5", "1.0"))
     }
+
+    @Test
+    fun crypto_signsVerifiesAndRotatesPairwiseBeaconTags() {
+        val alice = AetherCrypto()
+        val bob = AetherCrypto()
+
+        // QR contact URI round-trip & fingerprint consistency
+        val qrPayload = alice.toContactQrPayload("Alice")
+        assertTrue(qrPayload.startsWith("aether://contact?"))
+        val parsed = AetherCrypto.parseContactQrPayload(qrPayload)
+        assertNotNull(parsed)
+        assertEquals("Alice", parsed!!.alias)
+        assertEquals(alice.identityPublicKeyB64(), parsed.publicKeyB64)
+        assertEquals(alice.identityFingerprint(), parsed.fingerprint)
+
+        // Export & restore preserves persistent ECDSA identity across restarts
+        val exported = alice.exportIdentityKeyPairEncoded()
+        val aliceRestored = AetherCrypto(persistedIdentityEncoded = exported)
+        assertEquals(alice.identityPublicKeyB64(), aliceRestored.identityPublicKeyB64())
+        assertEquals(alice.identityFingerprint(), aliceRestored.identityFingerprint())
+
+        // ECDSA signature verification & tamper rejection
+        val authBytes = AetherCrypto.buildCanonicalAuthBytes(
+            PacketType.DATA.code,
+            AetherCrypto.PUBLIC_CHANNEL_HASH,
+            1001,
+            alice.ephemeralNodeId,
+            bob.ephemeralNodeId,
+            "Punto de encuentro Norte"
+        )
+        val sig = alice.signIdentityPayload(authBytes)
+        assertTrue(AetherCrypto.verifyIdentitySignature(alice.identityPublicKeyB64(), authBytes, sig))
+
+        val tamperedAuthBytes = AetherCrypto.buildCanonicalAuthBytes(
+            PacketType.DATA.code,
+            AetherCrypto.PUBLIC_CHANNEL_HASH,
+            1001,
+            alice.ephemeralNodeId,
+            bob.ephemeralNodeId,
+            "Punto de encuentro Sur"
+        )
+        assertFalse(AetherCrypto.verifyIdentitySignature(alice.identityPublicKeyB64(), tamperedAuthBytes, sig))
+        assertFalse(AetherCrypto.verifyIdentitySignature(bob.identityPublicKeyB64(), authBytes, sig))
+
+        // Pairwise rotating beacon HMAC tag must verify before and after ephemeral ID rotation
+        val pairAlice = alice.computePairwiseBeaconKey(bob.identityPublicKeyB64())!!
+        val pairBob = bob.computePairwiseBeaconKey(alice.identityPublicKeyB64())!!
+        assertArrayEquals(pairAlice, pairBob)
+
+        val tagBefore = alice.computeRotatingBeaconTag(pairAlice, alice.ephemeralNodeId, alice.getPublicKeyEncoded())
+        assertTrue(bob.verifyRotatingBeaconTag(pairBob, alice.ephemeralNodeId, alice.getPublicKeyEncoded(), tagBefore))
+
+        val oldId = alice.ephemeralNodeId
+        val oldEcdh = alice.getPublicKeyEncoded()
+        alice.rotateIdentity()
+        val tagAfter = alice.computeRotatingBeaconTag(pairAlice, alice.ephemeralNodeId, alice.getPublicKeyEncoded())
+        assertNotEquals(tagBefore, tagAfter)
+        assertTrue(bob.verifyRotatingBeaconTag(pairBob, alice.ephemeralNodeId, alice.getPublicKeyEncoded(), tagAfter))
+        assertFalse(bob.verifyRotatingBeaconTag(pairBob, alice.ephemeralNodeId, alice.getPublicKeyEncoded(), tagBefore))
+        assertFalse(bob.verifyRotatingBeaconTag(pairBob, oldId, oldEcdh, tagAfter))
+    }
 }
 

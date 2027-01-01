@@ -281,4 +281,21 @@
     <string name="guide_credits_body">AetherMesh é um projeto de comunicação tática descentralizada offline.\n\nBibliotecas open-source incluídas: Kotlin, Coroutines &amp; Jetpack Compose Material 3 (Apache 2.0), AndroidX (Apache 2.0), NanoHTTPD (BSD-3-Clause) e ZXing Core (Apache 2.0).</string>
     <string name="guide_license_title">7. Licença GNU GPL v3.0</string>
     <string name="guide_license_body">Copyright (C) 2026 AetherMesh contributors.\n\nEste programa é software livre licenciado sob a GNU General Public License versão 3 (GPL-3.0) ou posterior, distribuído SEM GARANTIAS.</string>
+
+    <string name="identity_fingerprint_label">Impressão digital ECDSA P-256</string>
+    <string name="identity_show_qr">Meu QR de contato</string>
+    <string name="identity_scan_qr_cam">Escanear contato</string>
+    <string name="identity_scan_qr_gallery">QR galeria</string>
+    <string name="identity_qr_title">Cartão QR de identidade</string>
+    <string name="identity_qr_desc">Mostre este QR pessoalmente para que outros verifiquem suas mensagens com ECDSA P-256 sem expor sua chave no rádio aberto.</string>
+    <string name="identity_copy_link">Copiar link</string>
+    <string name="identity_link_copied">Link de identidade copiado</string>
+    <string name="trusted_contacts_title">Contatos verificados (%1$d)</string>
+    <string name="trusted_contacts_empty">Nenhum contato verificado ainda. Escaneie o QR pessoalmente ou fixe a chave TOFU em Nós.</string>
+    <string name="trusted_contact_remove_cd">Remover contato verificado</string>
+    <string name="peer_pin_verify_action">Fixar contato</string>
+    <string name="trust_verified">Verificado</string>
+    <string name="trust_known_tofu">Chave conhecida</string>
+    <string name="trust_unverified">Não verificado</string>
+    <string name="trust_spoof_warning">Possível falsificação!</string>
 </resources>
